@@ -1,0 +1,1950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Client-Side Image Editor</title>
+  <script src="https://unpkg.com/masonry-layout@4/dist/masonry.pkgd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --sidebar-width: 220px;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --radius: 12px;
+      --shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow-x: hidden;
+      padding-bottom: 60px; /* space for progress banner */
+    }
+    .app { display: flex; min-height: 100vh; }
+
+    /* ---------- Sidebar ---------- */
+    .sidebar {
+      width: var(--sidebar-width);
+      background: var(--card);
+      border-right: 1px solid var(--border);
+      padding: 1.5rem 1rem;
+      position: fixed;
+      top: 0; left: 0; bottom: 0;
+      z-index: 100;
+      transition: transform 0.25s ease;
+    }
+    .sidebar h2 {
+      font-size: 1.15rem;
+      margin-bottom: 2rem;
+      color: var(--primary);
+      text-align: center;
+      letter-spacing: -0.02em;
+    }
+    .sidebar nav a {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      border-radius: 8px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.95rem;
+      font-weight: 500;
+      margin-bottom: 0.25rem;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .sidebar nav a:hover,
+    .sidebar nav a.active {
+      background: #eff6ff;
+      color: var(--primary);
+    }
+    .sidebar .badge-count {
+      margin-left: auto;
+      background: var(--border);
+      color: var(--muted);
+      font-size: 0.7rem;
+      padding: 0.05rem 0.45rem;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .sidebar nav a.active .badge-count {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    /* ---------- Main / Pages ---------- */
+    .main {
+      margin-left: var(--sidebar-width);
+      flex: 1;
+      padding: 1.5rem 2rem 3rem;
+      max-width: 100%;
+    }
+    .menu-toggle {
+      display: none;
+      position: fixed;
+      top: 0.8rem;
+      left: 0.8rem;
+      z-index: 200;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.5rem 0.7rem;
+      font-size: 1.2rem;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+    .page { display: none; }
+    .page.active { display: block; }
+    .page h1 {
+      font-size: 1.6rem;
+      margin-bottom: 1.2rem;
+      letter-spacing: -0.02em;
+    }
+    .page h1 span { color: var(--primary); }
+
+    /* ---------- Upload ---------- */
+    .upload-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.2rem;
+    }
+    .upload-card {
+      background: var(--card);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      text-align: center;
+      transition: border-color 0.2s, background 0.2s;
+      cursor: pointer;
+      display: block;
+    }
+    .upload-card:hover,
+    .upload-card.dragover {
+      border-color: var(--primary);
+      background: #f0f9ff;
+    }
+    .upload-card .icon { font-size: 2.2rem; margin-bottom: 0.5rem; }
+    .upload-card h3 { font-size: 1rem; margin-bottom: 0.4rem; }
+    .upload-card p { font-size: 0.82rem; color: var(--muted); }
+    .upload-card input[type="file"] { display: none; }
+    @media (pointer: coarse) {
+      .upload-card.drag-only { display: none; }
+    }
+
+    /* ---------- Buttons ---------- */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.55rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      font-family: inherit;
+    }
+    .btn:hover { background: #f1f5f9; }
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+    .btn.primary:hover { background: var(--primary-dark); }
+    .btn.danger { color: #dc2626; border-color: #fecaca; }
+    .btn.danger:hover { background: #fef2f2; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.active { border-color: var(--primary); background: #eff6ff; color: var(--primary); }
+
+    /* ---------- Gallery ---------- */
+    .gallery-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    #selectionCount {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-left: auto;
+    }
+    .toolbar-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      user-select: none;
+    }
+    .toolbar-toggle input { accent-color: var(--primary); cursor: pointer; }
+    .loading-indicator {
+      display: none;
+      font-size: 0.8rem;
+      color: var(--primary);
+      padding: 0.3rem 0.7rem;
+      background: #eff6ff;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+    .loading-indicator.visible { display: inline-flex; gap: 0.4rem; align-items: center; }
+    .spinner {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      border: 2px solid var(--primary);
+      border-top-color: transparent;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Waterfall (default) */
+    .masonry { position: relative; width: 100%; }
+    .gallery-item {
+      width: calc(33.333% - 0.8rem);
+      margin-bottom: 0.8rem;
+      background: var(--card);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      position: relative;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .gallery-item:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.08);
+    }
+    .gallery-item.selected {
+      outline: 3px solid var(--primary);
+      outline-offset: -3px;
+    }
+    .gallery-item img {
+      display: block;
+      width: 100%;
+      height: auto;
+      pointer-events: none;
+    }
+    .gallery-item .checkbox-wrap {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.92);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+      z-index: 2;
+    }
+    .gallery-item .checkbox-wrap input {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      accent-color: var(--primary);
+    }
+    .gallery-item .badge {
+      position: absolute;
+      bottom: 0.4rem;
+      left: 0.4rem;
+      background: rgba(0,0,0,0.6);
+      color: #fff;
+      font-size: 0.7rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 999px;
+      pointer-events: none;
+      max-width: 80%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Grid mode – strict CSS grid, fluid column count */
+    .masonry.grid-mode { display: grid; gap: 0.8rem; }
+    .masonry.grid-mode .gallery-item {
+      width: auto !important;
+      margin-bottom: 0 !important;
+    }
+    /* phones: 3 per row */
+    .masonry.grid-mode { grid-template-columns: repeat(3, 1fr); }
+    /* tablets: 4 */
+    @media (min-width: 641px) {
+      .masonry.grid-mode { grid-template-columns: repeat(4, 1fr); }
+    }
+    /* laptops: 5 */
+    @media (min-width: 1024px) {
+      .masonry.grid-mode { grid-template-columns: repeat(5, 1fr); }
+    }
+    /* wide desktops: 6 */
+    @media (min-width: 1440px) {
+      .masonry.grid-mode { grid-template-columns: repeat(6, 1fr); }
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 3rem 1rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    /* ---------- Export ---------- */
+    .export-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      max-width: 640px;
+    }
+    .export-card label { font-size: 0.9rem; font-weight: 500; }
+    .export-card select {
+      padding: 0.55rem 0.8rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+      background: var(--bg);
+      font-family: inherit;
+    }
+    .export-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+    .quality-row {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+    }
+    .quality-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--primary);
+      height: 6px;
+    }
+    .quality-row input[type="range"]:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .quality-value {
+      min-width: 3rem;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .quality-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: -0.4rem;
+    }
+
+    /* Console-styled log */
+    .console-log {
+      background: #0f172a;
+      color: #cbd5e1;
+      font-family: 'Menlo', 'Consolas', 'Courier New', monospace;
+      font-size: 0.78rem;
+      line-height: 1.45;
+      border-radius: 8px;
+      padding: 0.7rem 0.85rem;
+      max-height: 220px;
+      overflow-y: auto;
+      border: 1px solid #1e293b;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .console-log:empty::before {
+      content: 'Console idle — downloads will appear here.';
+      color: #475569;
+      font-style: italic;
+    }
+    .log-line { display: block; }
+    .log-info    { color: #93c5fd; }
+    .log-success { color: #4ade80; }
+    .log-error   { color: #f87171; }
+    .log-warn    { color: #fbbf24; }
+    .log-current { color: #fbbf24; font-weight: 600; }
+    .log-done    { color: #a78bfa; font-weight: 600; }
+
+    /* ---------- Modal ---------- */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 500;
+      padding: 20vh 1rem;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: var(--card);
+      border-radius: var(--radius);
+      width: 100%;
+      max-width: 900px;
+      max-height: calc(100vh - 40vh);
+      overflow-y: auto;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+      display: flex;
+      flex-direction: column;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.85rem 1.2rem;
+      border-bottom: 1px solid var(--border);
+      gap: 0.75rem;
+      position: sticky;
+      top: 0;
+      background: var(--card);
+      z-index: 2;
+      flex-shrink: 0;
+    }
+    .modal-header h2 {
+      font-size: 1.05rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .modal-close {
+      background: none;
+      border: none;
+      font-size: 1.6rem;
+      cursor: pointer;
+      color: var(--muted);
+      line-height: 1;
+      padding: 0 0.3rem;
+    }
+    .modal-body {
+      padding: 0.9rem 1.2rem 1.1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+    .editor-preview {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      max-height: 32vh;
+      min-height: 120px;
+      background: #0f172a;
+      border-radius: 10px;
+      overflow: hidden;
+      padding: 6px;
+      position: relative;
+    }
+    .editor-preview canvas {
+      max-width: 100%;
+      max-height: 32vh;
+      display: block;
+      border-radius: 4px;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .before-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.78);
+      color: #fff;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      display: none;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .before-hint {
+      text-align: center;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: -0.5rem;
+    }
+    .effect-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+    .group-label {
+      font-size: 0.63rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 700;
+      padding-left: 0.15rem;
+    }
+    .effect-icons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .effect-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.1rem;
+      padding: 0.4rem 0.55rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      cursor: pointer;
+      font-size: 0.66rem;
+      color: var(--muted);
+      min-width: 54px;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .effect-btn .ico { font-size: 1.15rem; line-height: 1; }
+    .effect-btn.active {
+      border-color: var(--primary);
+      background: #eff6ff;
+      color: var(--primary);
+    }
+    .effect-btn.has-value { border-color: #bfdbfe; background: #f8fafc; }
+    .effect-btn.active.has-value { background: #dbeafe; }
+    .transform-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      justify-content: center;
+      padding-top: 0.4rem;
+      border-top: 1px solid var(--border);
+    }
+    .transform-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.45rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      cursor: pointer;
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .transform-btn:hover { background: #f1f5f9; color: var(--text); }
+    .transform-btn .ico { font-size: 1.05rem; }
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+    }
+    .slider-wrap input[type="range"] {
+      flex: 1;
+      accent-color: var(--primary);
+      height: 6px;
+    }
+    .slider-bound { font-size: 0.75rem; color: var(--muted); min-width: 1rem; text-align: center; }
+    .slider-value {
+      min-width: 3.2rem;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      justify-content: flex-end;
+      padding-top: 0.6rem;
+      border-top: 1px solid var(--border);
+    }
+
+    /* ---------- Progress banner ---------- */
+    .progress-banner {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 0.7rem 1.2rem;
+      font-size: 0.82rem;
+      display: none;
+      z-index: 400;
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.2);
+    }
+    .progress-banner.visible { display: block; }
+    .progress-banner .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+    }
+    .progress-banner .progress-label {
+      min-width: 5rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .progress-banner .progress-track {
+      flex: 1;
+      height: 8px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-banner .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--primary), #60a5fa);
+      transition: width 0.15s ease;
+    }
+
+    /* ---------- Responsive ---------- */
+    @media (max-width: 1024px) {
+      .gallery-item { width: calc(50% - 0.6rem); }
+    }
+    @media (max-width: 768px) {
+      .sidebar {
+        transform: translateX(-100%);
+        width: 240px;
+        box-shadow: 4px 0 20px rgba(0,0,0,0.1);
+      }
+      .sidebar.open { transform: translateX(0); }
+      .main { margin-left: 0; padding: 3.5rem 1rem 2rem; }
+      .menu-toggle { display: block; }
+      .gallery-item { width: 100%; }
+      .modal { max-height: 100vh; border-radius: 0; }
+      .modal-overlay { padding: 6vh 0; }
+      .editor-preview, .editor-preview canvas { max-height: 28vh; }
+    }
+    @media (max-width: 480px) {
+      .upload-card { padding: 1rem; }
+      .effect-btn { min-width: 46px; font-size: 0.6rem; padding: 0.35rem 0.4rem; }
+      .transform-btn { font-size: 0.72rem; padding: 0.4rem 0.55rem; }
+      .modal-overlay { padding: 4vh 0; }
+    }
+  </style>
+</head>
+<body>
+
+<button class="menu-toggle" id="menuToggle" aria-label="Open menu">☰</button>
+
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <h2>🎨 Image Editor</h2>
+    <nav>
+      <a data-section="load" class="active">📂 Load Images <span class="badge-count" id="loadBadge">0</span></a>
+      <a data-section="gallery">🖼️ Gallery & Edit <span class="badge-count" id="galleryBadge">0</span></a>
+      <a data-section="export">💾 Export</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+
+    <!-- ========== PAGE: LOAD ========== -->
+    <section class="page active" id="page-load">
+      <h1>1. <span>Load Images</span></h1>
+      <div class="upload-grid">
+        <div class="upload-card drag-only" id="dropZone">
+          <div class="icon">🖱️</div>
+          <h3>Drag & Drop</h3>
+          <p>Drop files or folders here</p>
+        </div>
+        <label class="upload-card" for="folderInput">
+          <div class="icon">📁</div>
+          <h3>Load Folder</h3>
+          <p>Select a folder (incl. subfolders)</p>
+          <input type="file" id="folderInput" webkitdirectory multiple accept="image/*">
+        </label>
+        <label class="upload-card" for="fileInput">
+          <div class="icon">🖼️</div>
+          <h3>Load Files</h3>
+          <p>Select one or more images</p>
+          <input type="file" id="fileInput" multiple accept="image/*">
+        </label>
+      </div>
+    </section>
+
+    <!-- ========== PAGE: GALLERY ========== -->
+    <section class="page" id="page-gallery">
+      <h1>2. <span>Gallery & Edit</span></h1>
+      <div class="gallery-toolbar">
+        <button class="btn" id="selectAllBtn">☑️ Select All</button>
+        <button class="btn danger" id="clearSelectionBtn">🧹 Clear All</button>
+        <button class="btn danger" id="removeSelectedBtn">🗑️ Remove Selected</button>
+        <button class="btn" id="gridViewBtn">▦ Grid</button>
+        <button class="btn active" id="waterfallViewBtn">☰ Waterfall</button>
+        <label class="toolbar-toggle">
+          <input type="checkbox" id="showThumbEdits">
+          Show changes on thumbnails
+        </label>
+        <span class="loading-indicator" id="loadingIndicator">
+          <span class="spinner"></span><span id="loadingText">Loading…</span>
+        </span>
+        <span id="selectionCount"></span>
+      </div>
+      <div class="masonry" id="gallery"></div>
+      <div class="empty-state" id="galleryEmpty">No images loaded yet. Go to <strong>Load Images</strong> to add some.</div>
+    </section>
+
+    <!-- ========== PAGE: EXPORT ========== -->
+    <section class="page" id="page-export">
+      <h1>3. <span>Export</span></h1>
+      <div class="export-card">
+        <label for="formatSelect">Output format</label>
+        <select id="formatSelect">
+          <option value="jpeg">JPEG</option>
+          <option value="png">PNG</option>
+          <option value="webp">WebP</option>
+        </select>
+        <div class="export-actions">
+          <button class="btn primary" id="downloadAllBtn">⬇️ Download All</button>
+          <button class="btn" id="downloadSelectedBtn">⬇️ Download Selected</button>
+        </div>
+
+        <label for="qualitySlider">Quality</label>
+        <div class="quality-row">
+          <span class="slider-bound" style="font-size:0.75rem;color:var(--muted);">Low</span>
+          <input type="range" id="qualitySlider" min="1" max="100" value="92" step="1">
+          <span class="slider-bound" style="font-size:0.75rem;color:var(--muted);">High</span>
+          <span class="quality-value" id="qualityValue">92%</span>
+        </div>
+        <p class="quality-hint" id="qualityHint">
+          Applies to JPEG and WebP. PNG is lossless and has no quality setting.
+        </p>
+
+        <label>Download log</label>
+        <div class="console-log" id="exportLog"></div>
+
+        <p style="font-size:0.8rem;color:var(--muted);">
+          All processing happens locally in your browser — nothing is uploaded.
+          Files are saved as <code>originalname_afteredit.ext</code>.
+        </p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ================= MODAL ================= -->
+<div class="modal-overlay" id="editorModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="modalTitle">Edit Image</h2>
+      <button class="modal-close" id="modalClose" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="editor-preview" id="editorPreview">
+        <canvas id="editorPreviewCanvas"></canvas>
+        <div class="before-badge" id="beforeBadge">BEFORE</div>
+      </div>
+      <p class="before-hint">💡 Press and hold the image to see the original</p>
+
+      <div class="effect-group">
+        <div class="group-label">Light &amp; Color</div>
+        <div class="effect-icons">
+          <button class="effect-btn" data-effect="exposure"><span class="ico">🔆</span>Exposure</button>
+          <button class="effect-btn active" data-effect="brightness"><span class="ico">☀️</span>Brightness</button>
+          <button class="effect-btn" data-effect="contrast"><span class="ico">◐</span>Contrast</button>
+          <button class="effect-btn" data-effect="saturation"><span class="ico">🎨</span>Saturation</button>
+          <button class="effect-btn" data-effect="vibrance"><span class="ico">🌈</span>Vibrance</button>
+          <button class="effect-btn" data-effect="hue"><span class="ico">🌀</span>Hue</button>
+          <button class="effect-btn" data-effect="temperature"><span class="ico">🌡️</span>Warmth</button>
+          <button class="effect-btn" data-effect="tint"><span class="ico">🟣</span>Tint</button>
+        </div>
+      </div>
+
+      <div class="effect-group">
+        <div class="group-label">Tone &amp; Style</div>
+        <div class="effect-icons">
+          <button class="effect-btn" data-effect="shadows"><span class="ico">🌑</span>Shadows</button>
+          <button class="effect-btn" data-effect="highlights"><span class="ico">💡</span>Highlights</button>
+          <button class="effect-btn" data-effect="sharpness"><span class="ico">🔍</span>Clarity</button>
+          <button class="effect-btn" data-effect="skin"><span class="ico">🧑</span>Skin</button>
+          <button class="effect-btn" data-effect="pop"><span class="ico">✨</span>Pop</button>
+          <button class="effect-btn" data-effect="grayscale"><span class="ico">⬛</span>B&amp;W</button>
+          <button class="effect-btn" data-effect="sepia"><span class="ico">📜</span>Sepia</button>
+          <button class="effect-btn" data-effect="blur"><span class="ico">☁️</span>Blur</button>
+          <button class="effect-btn" data-effect="vignette"><span class="ico">🎭</span>Vignette</button>
+        </div>
+      </div>
+
+      <div class="transform-row">
+        <button class="transform-btn" data-transform="rotateLeft"><span class="ico">↺</span>Rotate L</button>
+        <button class="transform-btn" data-transform="rotateRight"><span class="ico">↻</span>Rotate R</button>
+        <button class="transform-btn" data-transform="flipH"><span class="ico">⇄</span>Flip H</button>
+        <button class="transform-btn" data-transform="flipV"><span class="ico">⇅</span>Flip V</button>
+        <button class="transform-btn" id="resetEditsBtn"><span class="ico">↺</span>Reset</button>
+      </div>
+
+      <div class="slider-wrap">
+        <span class="slider-bound" id="sliderMinLabel">−100</span>
+        <input type="range" id="effectSlider" min="-100" max="100" value="0" step="1">
+        <span class="slider-bound">+100</span>
+        <span class="slider-value" id="sliderValue">0</span>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn" id="applyCurrentBtn">Apply to Current</button>
+        <button class="btn primary" id="applyAllBtn">Apply to All</button>
+        <button class="btn" id="applySelectedBtn">Apply to Selected</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= PROGRESS BANNER ================= -->
+<div class="progress-banner" id="progressBanner">
+  <div class="progress-row">
+    <span class="progress-label" id="progressLabel">0 / 0</span>
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <span id="progressText" style="min-width: 8rem; text-align:right;">Working…</span>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   STATE
+   ============================================================ */
+const DEFAULT_EDITS = () => ({
+  exposure: 0, brightness: 0, contrast: 0, saturation: 0,
+  vibrance: 0, hue: 0, temperature: 0, tint: 0,
+  shadows: 0, highlights: 0, sharpness: 0, skin: 0, pop: 0,
+  grayscale: 0, sepia: 0, blur: 0, vignette: 0,
+  rotation: 0, flipH: false, flipV: false,
+});
+const POSITIVE_ONLY_EFFECTS = ['grayscale', 'sepia', 'blur', 'vignette'];
+
+const state = {
+  images: [],
+  nextId: 1,
+  activeImage: null,
+  activeEffect: 'brightness',
+  masonry: null,
+  outputFormat: 'jpeg',
+  quality: 92,
+  previewSource: null,
+  beforeCanvas: null,
+  showingBefore: false,
+  previewRAF: null,
+  processing: false,
+  loadingQueue: [],
+  loadingActive: false,
+  viewMode: 'waterfall',
+  showThumbEdits: false,
+};
+
+const $ = (sel) => document.querySelector(sel);
+
+/* ============================================================
+   INIT
+   ============================================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  initMasonry();
+  initNavigation();
+  initUpload();
+  initGalleryToolbar();
+  initModal();
+  initExport();
+});
+
+function initMasonry() {
+  state.masonry = new Masonry('#gallery', {
+    itemSelector: '.gallery-item',
+    columnWidth: '.gallery-item',
+    percentPosition: true,
+    gutter: 12,
+    transitionDuration: '0.2s',
+  });
+}
+
+/* ============================================================
+   SECTION NAVIGATION
+   ============================================================ */
+function initNavigation() {
+  const sidebar = $('#sidebar');
+  const menuToggle = $('#menuToggle');
+  document.querySelectorAll('.sidebar nav a').forEach(link => {
+    link.addEventListener('click', () => {
+      showSection(link.dataset.section);
+      if (window.innerWidth <= 768) sidebar.classList.remove('open');
+    });
+  });
+  menuToggle.addEventListener('click', () => sidebar.classList.toggle('open'));
+}
+function showSection(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  const target = document.getElementById('page-' + name);
+  if (target) target.classList.add('active');
+  document.querySelectorAll('.sidebar nav a').forEach(a => {
+    a.classList.toggle('active', a.dataset.section === name);
+  });
+  if (name === 'gallery' && state.viewMode === 'waterfall') {
+    requestAnimationFrame(() => state.masonry.layout());
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+function updateBadges() {
+  const total = state.images.length;
+  $('#loadBadge').textContent = total;
+  $('#galleryBadge').textContent = total;
+  $('#galleryEmpty').style.display = total ? 'none' : 'block';
+}
+
+/* ============================================================
+   UPLOAD
+   ============================================================ */
+function initUpload() {
+  const dropZone = $('#dropZone');
+  if (dropZone) {
+    ['dragenter', 'dragover'].forEach(evt =>
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation();
+        dropZone.classList.add('dragover');
+      })
+    );
+    ['dragleave', 'drop'].forEach(evt =>
+      dropZone.addEventListener(evt, (e) => {
+        e.preventDefault(); e.stopPropagation();
+        dropZone.classList.remove('dragover');
+      })
+    );
+    dropZone.addEventListener('drop', async (e) => {
+      const items = e.dataTransfer.items;
+      if (!items) return;
+      const files = await collectFilesFromItems(items);
+      queueFiles(files);
+    });
+  }
+  $('#folderInput').addEventListener('change', (e) => {
+    queueFiles(Array.from(e.target.files));
+    e.target.value = '';
+  });
+  $('#fileInput').addEventListener('change', (e) => {
+    queueFiles(Array.from(e.target.files));
+    e.target.value = '';
+  });
+}
+
+async function collectFilesFromItems(items) {
+  const files = [];
+  const entries = [];
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const entry = item.webkitGetAsEntry();
+      if (entry) entries.push(entry);
+    }
+  }
+  async function walk(entry) {
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej));
+      if (file.type.startsWith('image/')) files.push(file);
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const readEntries = () => new Promise((res, rej) => reader.readEntries(res, rej));
+      let batch;
+      do {
+        batch = await readEntries();
+        for (const child of batch) await walk(child);
+      } while (batch.length);
+    }
+  }
+  for (const entry of entries) await walk(entry);
+  return files;
+}
+
+/* ---------- Progressive loading (one at a time) ---------- */
+function queueFiles(files) {
+  const imageFiles = files.filter(f => f.type.startsWith('image/'));
+  if (!imageFiles.length) return;
+  state.loadingQueue.push(...imageFiles);
+  showSection('gallery');
+  processLoadingQueue();
+}
+
+async function processLoadingQueue() {
+  if (state.loadingActive) return;
+  state.loadingActive = true;
+  const indicator = $('#loadingIndicator');
+  const text = $('#loadingText');
+  indicator.classList.add('visible');
+
+  while (state.loadingQueue.length > 0) {
+    const file = state.loadingQueue.shift();
+    text.textContent = `Loading… (${state.loadingQueue.length + 1} left)`;
+
+    // Yield to the browser so it can repaint the UI between items
+    await new Promise(r => requestAnimationFrame(r));
+
+    const obj = {
+      id: state.nextId++,
+      file,
+      objectUrl: URL.createObjectURL(file),
+      editedUrl: null,
+      edits: DEFAULT_EDITS(),
+      history: [],
+      selected: false,
+    };
+    state.images.push(obj);
+    createGalleryItem(obj);
+    state.masonry.appended(obj);
+    updateBadges();
+    updateSelectionCount();
+
+    // Small breath between items so animations can run smoothly
+    await new Promise(r => setTimeout(r, 16));
+  }
+
+  indicator.classList.remove('visible');
+  state.loadingActive = false;
+  state.masonry.layout();
+}
+
+/* ============================================================
+   GALLERY ITEM CREATION
+   ============================================================ */
+function createGalleryItem(imgObj) {
+  const gallery = $('#gallery');
+  const item = document.createElement('div');
+  item.className = 'gallery-item';
+  item.dataset.id = imgObj.id;
+
+  const img = document.createElement('img');
+  img.src = imgObj.objectUrl;
+  img.alt = imgObj.file.name;
+  img.loading = 'lazy';
+  img.addEventListener('load', () => {
+    if (state.viewMode === 'waterfall') state.masonry.layout();
+  });
+
+  const checkboxWrap = document.createElement('div');
+  checkboxWrap.className = 'checkbox-wrap';
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.addEventListener('change', (e) => {
+    e.stopPropagation();
+    imgObj.selected = e.target.checked;
+    item.classList.toggle('selected', imgObj.selected);
+    updateSelectionCount();
+  });
+  checkboxWrap.appendChild(checkbox);
+
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  badge.textContent = imgObj.file.name.length > 18
+    ? imgObj.file.name.slice(0, 15) + '…'
+    : imgObj.file.name;
+
+  item.appendChild(img);
+  item.appendChild(checkboxWrap);
+  item.appendChild(badge);
+  item.addEventListener('click', (e) => {
+    if (e.target.closest('.checkbox-wrap')) return;
+    openEditor(imgObj);
+  });
+
+  gallery.appendChild(item);
+}
+
+/* ============================================================
+   GALLERY TOOLBAR
+   ============================================================ */
+function initGalleryToolbar() {
+  $('#selectAllBtn').addEventListener('click', () => {
+    state.images.forEach(img => {
+      img.selected = true;
+      const el = document.querySelector(`.gallery-item[data-id="${img.id}"]`);
+      if (el) {
+        el.classList.add('selected');
+        const cb = el.querySelector('input[type="checkbox"]');
+        if (cb) cb.checked = true;
+      }
+    });
+    updateSelectionCount();
+  });
+
+  // Clear ALL — removes every image and resets everything
+  $('#clearSelectionBtn').addEventListener('click', clearAll);
+
+  $('#removeSelectedBtn').addEventListener('click', () => {
+    const selected = state.images.filter(img => img.selected);
+    if (!selected.length) return;
+    if (!confirm(`Remove ${selected.length} selected image(s)?`)) return;
+    selected.forEach(img => {
+      URL.revokeObjectURL(img.objectUrl);
+      if (img.editedUrl) URL.revokeObjectURL(img.editedUrl);
+      const el = document.querySelector(`.gallery-item[data-id="${img.id}"]`);
+      if (el) {
+        state.masonry.remove(el);
+        el.remove();
+      }
+    });
+    state.images = state.images.filter(img => !img.selected);
+    updateSelectionCount();
+    updateBadges();
+    state.masonry.layout();
+  });
+
+  // View mode buttons
+  $('#gridViewBtn').addEventListener('click', () => setViewMode('grid'));
+  $('#waterfallViewBtn').addEventListener('click', () => setViewMode('waterfall'));
+
+  // Show thumbnail edits toggle
+  $('#showThumbEdits').addEventListener('change', async (e) => {
+    state.showThumbEdits = e.target.checked;
+    if (state.showThumbEdits) {
+      for (const imgObj of state.images) {
+        scheduleThumbnailRefresh(imgObj);
+      }
+    } else {
+      for (const imgObj of state.images) {
+        if (imgObj.editedUrl) {
+          URL.revokeObjectURL(imgObj.editedUrl);
+          imgObj.editedUrl = null;
+        }
+        const el = document.querySelector(`.gallery-item[data-id="${imgObj.id}"] img`);
+        if (el) el.src = imgObj.objectUrl;
+      }
+    }
+  });
+}
+
+function setViewMode(mode) {
+  state.viewMode = mode;
+  const gallery = $('#gallery');
+  const gridBtn = $('#gridViewBtn');
+  const waterBtn = $('#waterfallViewBtn');
+
+  if (mode === 'grid') {
+    gallery.classList.add('grid-mode');
+    gallery.style.height = 'auto';
+    document.querySelectorAll('.gallery-item').forEach(item => {
+      item.style.position = '';
+      item.style.left = '';
+      item.style.top = '';
+      item.style.width = '';
+    });
+    gridBtn.classList.add('active');
+    waterBtn.classList.remove('active');
+  } else {
+    gallery.classList.remove('grid-mode');
+    gridBtn.classList.remove('active');
+    waterBtn.classList.add('active');
+    document.querySelectorAll('.gallery-item').forEach(item => {
+      item.style.position = '';
+      item.style.left = '';
+      item.style.top = '';
+      item.style.width = '';
+    });
+    requestAnimationFrame(() => state.masonry.layout());
+  }
+}
+
+function clearAll() {
+  if (!state.images.length) return;
+  if (!confirm('Clear all loaded images and reset all settings?')) return;
+
+  state.loadingQueue = [];
+  $('#loadingIndicator').classList.remove('visible');
+  state.loadingActive = false;
+
+  state.images.forEach(imgObj => {
+    URL.revokeObjectURL(imgObj.objectUrl);
+    if (imgObj.editedUrl) URL.revokeObjectURL(imgObj.editedUrl);
+  });
+
+  document.querySelectorAll('.gallery-item').forEach(el => el.remove());
+
+  state.images = [];
+  state.nextId = 1;
+  state.activeImage = null;
+  state.activeEffect = 'brightness';
+  state.outputFormat = 'jpeg';
+  state.quality = 92;
+  state.previewSource = null;
+  state.beforeCanvas = null;
+  state.processing = false;
+  state.viewMode = 'waterfall';
+  state.showThumbEdits = false;
+
+  $('#formatSelect').value = 'jpeg';
+  $('#qualitySlider').value = 92;
+  $('#qualitySlider').disabled = false;
+  $('#qualityValue').textContent = '92%';
+  $('#qualityHint').textContent = 'Applies to JPEG and WebP. PNG is lossless and has no quality setting.';
+  $('#showThumbEdits').checked = false;
+  $('#exportLog').innerHTML = '';
+  setViewMode('waterfall');
+  updateBadges();
+  updateSelectionCount();
+  hideProgress();
+  state.masonry.reloadItems();
+  state.masonry.layout();
+}
+
+function updateSelectionCount() {
+  const count = state.images.filter(img => img.selected).length;
+  $('#selectionCount').textContent = count > 0 ? `${count} selected` : '';
+  const btn = $('#applySelectedBtn');
+  if (btn) {
+    btn.textContent = count > 0 ? `Apply to Selected (${count})` : 'Apply to Selected';
+  }
+}
+
+/* ============================================================
+   THUMBNAIL REFRESH (idle-batched)
+   ============================================================ */
+let thumbQueue = new Set();
+let thumbScheduled = false;
+
+function scheduleThumbnailRefresh(imgObj) {
+  thumbQueue.add(imgObj);
+  if (thumbScheduled) return;
+  thumbScheduled = true;
+
+  const process = async () => {
+    thumbScheduled = false;
+    const batch = Array.from(thumbQueue);
+    thumbQueue.clear();
+
+    for (const obj of batch) {
+      if (!state.images.includes(obj)) continue;
+      if (!state.showThumbEdits) continue;
+      try {
+        await renderThumbnail(obj);
+      } catch (err) {
+        console.warn('Thumbnail render failed', obj.file.name, err);
+      }
+      await new Promise(r => setTimeout(r, 16));
+    }
+
+    if (thumbQueue.size > 0 && !thumbScheduled) {
+      scheduleThumbnailRefresh(thumbQueue.values().next().value);
+    }
+  };
+
+  if ('requestIdleCallback' in window) {
+    requestIdleCallback(process, { timeout: 800 });
+  } else {
+    setTimeout(process, 40);
+  }
+}
+
+async function renderThumbnail(imgObj) {
+  const srcImg = await loadImage(imgObj.objectUrl);
+  const canvas = document.createElement('canvas');
+  renderToCanvas(canvas, srcImg, imgObj.edits, 400);
+  const blob = await new Promise(resolve => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.8);
+  });
+  if (!blob) return;
+  if (imgObj.editedUrl) URL.revokeObjectURL(imgObj.editedUrl);
+  imgObj.editedUrl = URL.createObjectURL(blob);
+  const el = document.querySelector(`.gallery-item[data-id="${imgObj.id}"] img`);
+  if (el) el.src = imgObj.editedUrl;
+}
+
+/* ============================================================
+   MODAL
+   ============================================================ */
+function initModal() {
+  $('#modalClose').addEventListener('click', closeEditor);
+  $('#editorModal').addEventListener('click', (e) => {
+    if (e.target === $('#editorModal')) closeEditor();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#editorModal').classList.contains('open')) closeEditor();
+  });
+
+  document.querySelectorAll('.effect-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.effect-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.activeEffect = btn.dataset.effect;
+      updateSliderRange(state.activeEffect);
+      if (state.activeImage) {
+        const val = state.activeImage.edits[state.activeEffect] || 0;
+        $('#effectSlider').value = val;
+        $('#sliderValue').textContent = val;
+      }
+    });
+  });
+
+  // On input → live preview; on change (release) → record history
+  $('#effectSlider').addEventListener('input', (e) => {
+    const val = parseInt(e.target.value, 10);
+    $('#sliderValue').textContent = val;
+    if (!state.activeImage) return;
+    state.activeImage.edits[state.activeEffect] = val;
+    markEffectHasValue(state.activeEffect, val !== 0);
+    schedulePreviewUpdate();
+  });
+  $('#effectSlider').addEventListener('change', (e) => {
+    if (!state.activeImage) return;
+    const val = parseInt(e.target.value, 10);
+    recordHistory(state.activeImage, { effect: state.activeEffect, value: val });
+  });
+
+  document.querySelectorAll('.transform-btn[data-transform]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!state.activeImage) return;
+      const e = state.activeImage.edits;
+      switch (btn.dataset.transform) {
+        case 'rotateLeft':  e.rotation = (e.rotation + 270) % 360; break;
+        case 'rotateRight': e.rotation = (e.rotation + 90) % 360; break;
+        case 'flipH':       e.flipH = !e.flipH; break;
+        case 'flipV':       e.flipV = !e.flipV; break;
+      }
+      recordHistory(state.activeImage, { transform: btn.dataset.transform });
+      schedulePreviewUpdate();
+    });
+  });
+
+  $('#resetEditsBtn').addEventListener('click', () => {
+    if (!state.activeImage) return;
+    state.activeImage.edits = DEFAULT_EDITS();
+    state.activeImage.history = [];
+    document.querySelectorAll('.effect-btn').forEach(b => b.classList.remove('has-value'));
+    updateSliderRange(state.activeEffect);
+    $('#effectSlider').value = 0;
+    $('#sliderValue').textContent = 0;
+    schedulePreviewUpdate();
+    if (state.showThumbEdits) scheduleThumbnailRefresh(state.activeImage);
+  });
+
+  $('#applyCurrentBtn').addEventListener('click', async () => {
+    if (!state.activeImage || state.processing) return;
+    await commitImage(state.activeImage);
+    if (state.showThumbEdits) scheduleThumbnailRefresh(state.activeImage);
+    closeEditor();
+  });
+
+  $('#applyAllBtn').addEventListener('click', async () => {
+    if (!state.activeImage || state.processing) return;
+    const sourceEdits = { ...state.activeImage.edits };
+    const sourceHistory = JSON.parse(JSON.stringify(state.activeImage.history));
+    closeEditor();
+    await applyEditsToImages(state.images, sourceEdits, sourceHistory);
+  });
+
+  $('#applySelectedBtn').addEventListener('click', async () => {
+    if (!state.activeImage || state.processing) return;
+    const selected = state.images.filter(img => img.selected);
+    if (!selected.length) {
+      alert('No images selected. Use the checkboxes in the gallery.');
+      return;
+    }
+    const sourceEdits = { ...state.activeImage.edits };
+    const sourceHistory = JSON.parse(JSON.stringify(state.activeImage.history));
+    closeEditor();
+    await applyEditsToImages(selected, sourceEdits, sourceHistory);
+  });
+
+  initBeforeAfter();
+}
+
+function recordHistory(imgObj, entry) {
+  imgObj.history.push(entry);
+}
+
+function updateSliderRange(effect) {
+  const slider = $('#effectSlider');
+  const minLabel = $('#sliderMinLabel');
+  if (POSITIVE_ONLY_EFFECTS.includes(effect)) {
+    slider.min = 0;
+    minLabel.textContent = '0';
+  } else {
+    slider.min = -100;
+    minLabel.textContent = '−100';
+  }
+}
+function markEffectHasValue(effect, hasValue) {
+  const btn = document.querySelector(`.effect-btn[data-effect="${effect}"]`);
+  if (btn) btn.classList.toggle('has-value', hasValue);
+}
+function syncEffectButtonStates() {
+  document.querySelectorAll('.effect-btn').forEach(btn => {
+    const val = state.activeImage.edits[btn.dataset.effect] || 0;
+    btn.classList.toggle('has-value', val !== 0);
+  });
+}
+
+/* ============================================================
+   APPLY EDITS TO MULTIPLE IMAGES (with progress bar)
+   ============================================================ */
+async function applyEditsToImages(list, sourceEdits, sourceHistory) {
+  state.processing = true;
+  showProgress(0, list.length, 'Applying…');
+
+  let done = 0, failed = 0;
+  const total = list.length;
+
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const imgObj = list[i];
+      imgObj.edits = JSON.parse(JSON.stringify(sourceEdits));
+      imgObj.history = JSON.parse(JSON.stringify(sourceHistory));
+
+      try {
+        await commitImage(imgObj, true);
+        if (state.showThumbEdits) {
+          try { await renderThumbnail(imgObj); } catch (_) {}
+        }
+      } catch (err) {
+        failed++;
+      }
+      done++;
+      updateProgress(done, total);
+      await new Promise(r => setTimeout(r, 16));
+    }
+  } finally {
+    state.processing = false;
+    finishProgress(done, failed);
+  }
+}
+
+/* ============================================================
+   PROGRESS BAR
+   ============================================================ */
+function showProgress(done, total, text) {
+  const banner = $('#progressBanner');
+  banner.classList.add('visible');
+  $('#progressLabel').textContent = `${done} / ${total}`;
+  $('#progressText').textContent = text || 'Working…';
+  $('#progressFill').style.width = total ? (done / total * 100) + '%' : '0%';
+}
+function updateProgress(done, total) {
+  $('#progressLabel').textContent = `${done} / ${total}`;
+  $('#progressFill').style.width = total ? (done / total * 100) + '%' : '0%';
+}
+function finishProgress(done, failed) {
+  $('#progressFill').style.width = '100%';
+  $('#progressText').textContent = failed
+    ? `Done — ${done - failed} ok, ${failed} failed`
+    : `Done — ${done} image(s)`;
+  setTimeout(hideProgress, 1800);
+}
+function hideProgress() {
+  $('#progressBanner').classList.remove('visible');
+  $('#progressFill').style.width = '0%';
+}
+
+/* ============================================================
+   BEFORE / AFTER
+   ============================================================ */
+function initBeforeAfter() {
+  const canvas = $('#editorPreviewCanvas');
+  const showBefore = (e) => {
+    if (!state.previewSource || !state.activeImage || !state.beforeCanvas) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    state.showingBefore = true;
+    const ctx = canvas.getContext('2d');
+    canvas.width = state.beforeCanvas.width;
+    canvas.height = state.beforeCanvas.height;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(state.beforeCanvas, 0, 0);
+    fitCanvasToView(canvas);
+    $('#beforeBadge').style.display = 'block';
+  };
+  const showAfter = () => {
+    if (!state.showingBefore) return;
+    state.showingBefore = false;
+    updatePreview();
+    $('#beforeBadge').style.display = 'none';
+  };
+  canvas.addEventListener('pointerdown', showBefore);
+  document.addEventListener('pointerup', showAfter);
+  document.addEventListener('pointercancel', showAfter);
+  canvas.addEventListener('pointerleave', showAfter);
+}
+
+/* ============================================================
+   OPEN / CLOSE EDITOR
+   ============================================================ */
+async function openEditor(imgObj) {
+  state.activeImage = imgObj;
+  state.showingBefore = false;
+  $('#beforeBadge').style.display = 'none';
+  $('#modalTitle').textContent = `Edit – ${imgObj.file.name}`;
+  $('#editorModal').classList.add('open');
+  document.body.style.overflow = 'hidden';
+
+  replayHistory(imgObj);
+
+  try {
+    state.previewSource = await loadImage(imgObj.objectUrl);
+  } catch (err) {
+    console.error('Preview load failed', err);
+    return;
+  }
+
+  state.beforeCanvas = document.createElement('canvas');
+  renderToCanvas(state.beforeCanvas, state.previewSource, DEFAULT_EDITS(), 800);
+
+  state.activeEffect = 'brightness';
+  document.querySelectorAll('.effect-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.effect === 'brightness'));
+  updateSliderRange('brightness');
+  const val = imgObj.edits.brightness || 0;
+  $('#effectSlider').value = val;
+  $('#sliderValue').textContent = val;
+  syncEffectButtonStates();
+  updateSelectionCount();
+  updatePreview();
+}
+
+function replayHistory(imgObj) {
+  imgObj.edits = DEFAULT_EDITS();
+  imgObj.history.forEach(entry => {
+    if (entry.effect) {
+      imgObj.edits[entry.effect] = entry.value;
+    } else if (entry.transform === 'rotateLeft') {
+      imgObj.edits.rotation = (imgObj.edits.rotation + 270) % 360;
+    } else if (entry.transform === 'rotateRight') {
+      imgObj.edits.rotation = (imgObj.edits.rotation + 90) % 360;
+    } else if (entry.transform === 'flipH') {
+      imgObj.edits.flipH = !imgObj.edits.flipH;
+    } else if (entry.transform === 'flipV') {
+      imgObj.edits.flipV = !imgObj.edits.flipV;
+    }
+  });
+}
+
+function closeEditor() {
+  $('#editorModal').classList.remove('open');
+  document.body.style.overflow = '';
+  $('#beforeBadge').style.display = 'none';
+  state.showingBefore = false;
+  state.activeImage = null;
+  state.previewSource = null;
+  state.beforeCanvas = null;
+}
+
+function schedulePreviewUpdate() {
+  if (state.previewRAF) return;
+  state.previewRAF = requestAnimationFrame(() => {
+    state.previewRAF = null;
+    updatePreview();
+  });
+}
+
+function updatePreview() {
+  if (!state.activeImage || !state.previewSource) return;
+  const canvas = $('#editorPreviewCanvas');
+  renderToCanvas(canvas, state.previewSource, state.activeImage.edits, 800);
+  fitCanvasToView(canvas);
+}
+
+/*
+ * IMPORTANT: do NOT derive max height from container.clientHeight.
+ * The container's height tracks the canvas height, which creates a
+ * feedback loop where the image shrinks on every re-render or
+ * before/after press. The container's WIDTH is safe (it's set by the
+ * modal body, not the canvas), and the max height comes from the
+ * viewport, which is also stable.
+ */
+function fitCanvasToView(canvas) {
+  const container = canvas.parentElement;
+  const maxW = Math.max(80, container.clientWidth - 16);
+
+  const isMobile = window.innerWidth <= 768;
+  const maxH = Math.max(80, Math.round(window.innerHeight * (isMobile ? 0.28 : 0.32)) - 24);
+
+  const scale = Math.min(maxW / canvas.width, maxH / canvas.height, 1);
+  canvas.style.width  = Math.round(canvas.width  * scale) + 'px';
+  canvas.style.height = Math.round(canvas.height * scale) + 'px';
+}
+
+/* ============================================================
+   RENDERING PIPELINE
+   ============================================================ */
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = url;
+  });
+}
+
+function buildCssFilter(edits) {
+  const parts = [];
+  if (edits.exposure)   parts.push(`brightness(${Math.pow(2, edits.exposure / 200)})`);
+  if (edits.brightness) parts.push(`brightness(${1 + edits.brightness / 125})`);
+  if (edits.contrast)   parts.push(`contrast(${1 + edits.contrast / 125})`);
+  if (edits.saturation) parts.push(`saturate(${1 + edits.saturation / 100})`);
+  if (edits.hue)        parts.push(`hue-rotate(${edits.hue * 1.8}deg)`);
+  if (edits.grayscale > 0) parts.push(`grayscale(${edits.grayscale / 100})`);
+  if (edits.sepia > 0)  parts.push(`sepia(${edits.sepia / 100})`);
+  if (edits.blur > 0)   parts.push(`blur(${edits.blur / 100 * 4}px)`);
+  if (edits.pop) {
+    parts.push(`saturate(${1 + edits.pop / 180})`);
+    parts.push(`contrast(${1 + edits.pop / 400})`);
+    parts.push(`brightness(${1 + edits.pop / 600})`);
+  }
+  return parts.length ? parts.join(' ') : 'none';
+}
+
+function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+function renderToCanvas(canvas, srcImg, edits, maxDim) {
+  const rotated = (edits.rotation === 90 || edits.rotation === 270);
+  const srcW = srcImg.width;
+  const srcH = srcImg.height;
+  let outW = rotated ? srcH : srcW;
+  let outH = rotated ? srcW : srcH;
+  let scale = 1;
+
+  if (maxDim && Math.max(outW, outH) > maxDim) {
+    scale = maxDim / Math.max(outW, outH);
+    outW = Math.round(outW * scale);
+    outH = Math.round(outH * scale);
+  }
+
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, outW, outH);
+
+  const drawW = srcW * scale;
+  const drawH = srcH * scale;
+
+  ctx.save();
+  ctx.filter = buildCssFilter(edits);
+  ctx.translate(outW / 2, outH / 2);
+  if (edits.rotation) ctx.rotate(edits.rotation * Math.PI / 180);
+  if (edits.flipH) ctx.scale(-1, 1);
+  if (edits.flipV) ctx.scale(1, -1);
+  ctx.drawImage(srcImg, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+  ctx.filter = 'none';
+
+  applyPixelEffects(ctx, outW, outH, edits);
+  if (edits.vignette > 0) applyVignette(ctx, outW, outH, edits.vignette);
+}
+
+function applyVignette(ctx, w, h, amount) {
+  const v = amount / 100;
+  const inner = Math.min(w, h) * 0.35;
+  const outer = Math.max(w, h) * 0.75;
+  const grad = ctx.createRadialGradient(w / 2, h / 2, inner, w / 2, h / 2, outer);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, `rgba(0,0,0,${v * 0.7})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function applyPixelEffects(ctx, w, h, edits) {
+  const needsTemp       = edits.temperature !== 0;
+  const needsTint       = edits.tint !== 0;
+  const needsVibrance   = edits.vibrance !== 0;
+  const needsSkin       = edits.skin !== 0;
+  const needsShadows    = edits.shadows !== 0;
+  const needsHighlights = edits.highlights !== 0;
+  const needsSharpness  = edits.sharpness !== 0;
+
+  if (!needsTemp && !needsTint && !needsVibrance && !needsSkin &&
+      !needsShadows && !needsHighlights && !needsSharpness) return;
+
+  let imageData;
+  try { imageData = ctx.getImageData(0, 0, w, h); }
+  catch (e) { return; }
+
+  const data = imageData.data;
+
+  if (needsTemp) {
+    const t = edits.temperature / 100;
+    const rShift = t * 28, bShift = -t * 28;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i]     = clamp(data[i]     + rShift);
+      data[i + 2] = clamp(data[i + 2] + bShift);
+    }
+  }
+  if (needsTint) {
+    const t = edits.tint / 100;
+    const rShift = t * 20, gShift = -t * 18, bShift = t * 20;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i]     = clamp(data[i]     + rShift);
+      data[i + 1] = clamp(data[i + 1] + gShift);
+      data[i + 2] = clamp(data[i + 2] + bShift);
+    }
+  }
+  if (needsVibrance) {
+    const v = edits.vibrance / 100;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const sat = (max - min) / 255;
+      const boost = v * (1 - sat) * 1.2;
+      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+      data[i]     = clamp(r + (r - gray) * boost);
+      data[i + 1] = clamp(g + (g - gray) * boost);
+      data[i + 2] = clamp(b + (b - gray) * boost);
+    }
+  }
+  if (needsSkin) {
+    const s = edits.skin / 100;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i]     = clamp(data[i]     + s * 16);
+      data[i + 1] = clamp(data[i + 1] + s * 4);
+      data[i + 2] = clamp(data[i + 2] - s * 12);
+    }
+  }
+  if (needsShadows || needsHighlights) {
+    const sh = edits.shadows / 100;
+    const hl = edits.highlights / 100;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      const lum = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+      let dr = 0, dg = 0, db = 0;
+      if (needsShadows) {
+        const w2 = Math.max(0, 1 - lum * 2);
+        const adj = sh * 60 * w2;
+        dr += adj; dg += adj; db += adj;
+      }
+      if (needsHighlights) {
+        const w2 = Math.max(0, (lum - 0.5) * 2);
+        const adj = hl * 60 * w2;
+        dr += adj; dg += adj; db += adj;
+      }
+      if (dr || dg || db) {
+        data[i]     = clamp(r + dr);
+        data[i + 1] = clamp(g + dg);
+        data[i + 2] = clamp(b + db);
+      }
+    }
+  }
+  if (needsSharpness && edits.sharpness > 0) {
+    const amount = (edits.sharpness / 100) * 0.6;
+    const src = new Uint8ClampedArray(data);
+    const kernel = [
+       0, -amount, 0,
+      -amount, 1 + 4 * amount, -amount,
+       0, -amount, 0,
+    ];
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          let sum = 0;
+          for (let ky = -1; ky <= 1; ky++) {
+            for (let kx = -1; kx <= 1; kx++) {
+              const p = ((y + ky) * w + (x + kx)) * 4 + c;
+              sum += src[p] * kernel[(ky + 1) * 3 + (kx + 1)];
+            }
+          }
+          data[idx + c] = clamp(sum);
+        }
+      }
+    }
+  }
+  ctx.putImageData(imageData, 0, 0);
+}
+
+/* ============================================================
+   COMMIT
+   ============================================================ */
+async function commitImage(imgObj, silent = false) {
+  const hasEdits = Object.entries(imgObj.edits).some(([k, v]) => {
+    if (k === 'flipH' || k === 'flipV') return v;
+    return v !== 0;
+  });
+
+  if (!hasEdits) {
+    if (imgObj.editedUrl) {
+      URL.revokeObjectURL(imgObj.editedUrl);
+      imgObj.editedUrl = null;
+    }
+    const el = document.querySelector(`.gallery-item[data-id="${imgObj.id}"] img`);
+    if (el) el.src = imgObj.objectUrl;
+    return;
+  }
+
+  try {
+    const srcImg = await loadImage(imgObj.objectUrl);
+    const canvas = document.createElement('canvas');
+    renderToCanvas(canvas, srcImg, imgObj.edits, null);
+
+    const quality = formatSupportsQuality(state.outputFormat) ? state.quality / 100 : undefined;
+    const blob = await new Promise(resolve => {
+      canvas.toBlob(resolve, `image/${state.outputFormat}`, quality);
+    });
+    if (!blob) {
+      if (!silent) console.warn('toBlob returned null (format unsupported?)');
+      return;
+    }
+    if (imgObj.editedUrl) URL.revokeObjectURL(imgObj.editedUrl);
+    imgObj.editedUrl = URL.createObjectURL(blob);
+    const el = document.querySelector(`.gallery-item[data-id="${imgObj.id}"] img`);
+    if (el && state.showThumbEdits) el.src = imgObj.editedUrl;
+  } catch (err) {
+    console.error('Commit failed for', imgObj.file.name, err);
+    if (!silent) throw err;
+  }
+}
+
+/* ============================================================
+   EXPORT / DOWNLOAD  (with console-style log)
+   ============================================================ */
+function formatSupportsQuality(format) {
+  return format === 'jpeg' || format === 'webp';
+}
+
+function initExport() {
+  const formatSel = $('#formatSelect');
+  const qualitySlider = $('#qualitySlider');
+  const qualityValue = $('#qualityValue');
+  const qualityHint = $('#qualityHint');
+
+  const refreshQualityUI = () => {
+    const supports = formatSupportsQuality(state.outputFormat);
+    qualitySlider.disabled = !supports;
+    if (supports) {
+      qualityHint.textContent = `Applies to JPEG and WebP. PNG is lossless and has no quality setting.`;
+      qualityValue.textContent = `${state.quality}%`;
+    } else {
+      qualityHint.textContent = `PNG is a lossless format — quality cannot be changed.`;
+      qualityValue.textContent = '—';
+    }
+  };
+
+  formatSel.addEventListener('change', (e) => {
+    state.outputFormat = e.target.value;
+    refreshQualityUI();
+  });
+  qualitySlider.addEventListener('input', (e) => {
+    state.quality = parseInt(e.target.value, 10);
+    qualityValue.textContent = `${state.quality}%`;
+  });
+  refreshQualityUI();
+
+  $('#downloadAllBtn').addEventListener('click', () => downloadImages(state.images));
+  $('#downloadSelectedBtn').addEventListener('click', () => {
+    const selected = state.images.filter(img => img.selected);
+    if (!selected.length) return alert('No images selected.');
+    downloadImages(selected);
+  });
+}
+
+/* ---------- Console log ---------- */
+function logLine(text, type = 'info') {
+  const log = $('#exportLog');
+  const line = document.createElement('span');
+  line.className = 'log-line log-' + type;
+  line.textContent = text;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function clearLog() {
+  $('#exportLog').innerHTML = '';
+}
+
+/* ---------- Download ---------- */
+async function downloadImages(list) {
+  if (!list.length) return alert('No images to download.');
+  if (state.processing) return;
+
+  state.processing = true;
+  const format = state.outputFormat;
+  const quality = formatSupportsQuality(format) ? state.quality / 100 : undefined;
+  clearLog();
+  logLine(`Starting export of ${list.length} image(s) as ${format.toUpperCase()}…`, 'info');
+
+  showProgress(0, list.length, 'Saving…');
+  let ok = 0, fail = 0;
+
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const imgObj = list[i];
+      const displayName = imgObj.file.name;
+
+      logLine(`▶ Processing ${displayName}…`, 'current');
+      showProgress(i, list.length, `Saving ${i + 1} / ${list.length}`);
+
+      try {
+        const srcImg = await loadImage(imgObj.objectUrl);
+        const canvas = document.createElement('canvas');
+        renderToCanvas(canvas, srcImg, imgObj.edits, null);
+
+        let blob = await new Promise(resolve => canvas.toBlob(resolve, `image/${format}`, quality));
+        if (!blob) {
+          blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        }
+        if (!blob) {
+          fail++;
+          logLine(`✖ ${displayName} — could not encode image`, 'error');
+          continue;
+        }
+
+        let ext;
+        if (blob.type === 'image/jpeg') ext = 'jpg';
+        else if (blob.type === 'image/png') ext = 'png';
+        else if (blob.type === 'image/webp') ext = 'webp';
+        else ext = 'png';
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const baseName = imgObj.file.name.replace(/\.[^.]+$/, '');
+        const outName = `${baseName}_afteredit.${ext}`;
+        a.download = outName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+
+        ok++;
+        const sizeKB = Math.round(blob.size / 1024);
+        logLine(`✔ ${displayName} → ${outName} (${sizeKB} KB)`, 'success');
+      } catch (err) {
+        fail++;
+        logLine(`✖ ${displayName} — ${err.message || 'unknown error'}`, 'error');
+      }
+
+      updateProgress(i + 1, list.length);
+      await new Promise(r => setTimeout(r, 180));
+    }
+
+    logLine(`Done — ${ok} saved, ${fail} failed.`, 'done');
+    finishProgress(ok + fail, fail);
+  } catch (err) {
+    logLine(`Fatal error — ${err.message}`, 'error');
+    hideProgress();
+  } finally {
+    state.processing = false;
+  }
+}
+
+/* ============================================================
+   MISC
+   ============================================================ */
+window.addEventListener('resize', () => {
+  if (state.viewMode === 'waterfall') state.masonry.layout();
+  if ($('#editorModal').classList.contains('open') && !state.showingBefore) {
+    const canvas = $('#editorPreviewCanvas');
+    if (canvas.width) fitCanvasToView(canvas);
+  }
+});
+</script>
+</body>
+</html>
