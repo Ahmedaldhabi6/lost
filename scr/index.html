@@ -1,0 +1,1672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FrameForge – Video Frame Extractor</title>
+<style>
+  :root{
+    --bg:#0d0f14;
+    --surface-1:#161a22;
+    --surface-2:#1e2430;
+    --surface-3:#262e3d;
+    --accent:#6c8cff;
+    --accent-dim:rgba(108,140,255,.16);
+    --accent-strong:#8aa4ff;
+    --text:#f0f2f5;
+    --text-muted:#8b93a7;
+    --danger:#ff6b6b;
+    --danger-dim:rgba(255,107,107,.14);
+    --border:rgba(255,255,255,.08);
+    --radius-sm:8px;
+    --radius-md:14px;
+    --radius-lg:22px;
+    --shadow:0 12px 32px rgba(0,0,0,.45);
+    --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+
+  *,*::before,*::after{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--font-sans);
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+  button{ font-family:inherit; }
+  input{ font-family:inherit; }
+  a{ color:inherit; }
+  svg{ display:block; }
+
+  *:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* ---------- Layout shell ---------- */
+  #app{ position:relative; min-height:100vh; }
+
+  .hamburger-btn{
+    position:fixed; top:18px; left:18px; z-index:220;
+    width:46px; height:46px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--surface-1); border:1px solid var(--border);
+    color:var(--text); cursor:pointer;
+    box-shadow:var(--shadow);
+    transition:background .18s ease, transform .18s ease;
+  }
+  .hamburger-btn:hover{ background:var(--surface-2); transform:translateY(-1px); }
+  .hamburger-btn svg{ width:20px; height:20px; }
+
+  .backdrop{
+    position:fixed; inset:0; background:rgba(0,0,0,.55);
+    z-index:190; opacity:0; pointer-events:none; transition:opacity .22s ease;
+  }
+  .backdrop.open{ opacity:1; pointer-events:auto; }
+
+  .side-menu{
+    position:fixed; top:0; left:0; bottom:0; width:min(280px,82vw);
+    background:var(--surface-1); border-right:1px solid var(--border);
+    z-index:210; transform:translateX(-100%);
+    transition:transform .26s cubic-bezier(.4,0,.2,1);
+    display:flex; flex-direction:column; padding:78px 14px 20px;
+  }
+  .side-menu.open{ transform:translateX(0); }
+
+  .menu-title{
+    font-size:12px; letter-spacing:.14em; text-transform:uppercase;
+    color:var(--text-muted); padding:0 10px 14px; font-weight:600;
+  }
+
+  .menu-item{
+    display:flex; align-items:center; gap:12px;
+    width:100%; text-align:left; padding:12px 12px; margin-bottom:4px;
+    background:transparent; border:none; border-radius:var(--radius-sm);
+    color:var(--text-muted); cursor:pointer; font-size:14.5px; font-weight:500;
+    transition:background .15s ease, color .15s ease;
+  }
+  .menu-item svg{ width:19px; height:19px; flex-shrink:0; }
+  .menu-item:hover{ background:var(--surface-2); color:var(--text); }
+  .menu-item.active{ background:var(--accent-dim); color:var(--accent-strong); }
+  .menu-item .label{ flex:1; }
+  .badge{
+    display:none; align-items:center; justify-content:center;
+    min-width:20px; height:20px; padding:0 6px; border-radius:10px;
+    background:var(--accent); color:#0d0f14; font-size:11.5px; font-weight:700;
+    font-family:var(--font-mono);
+  }
+
+  .menu-settings{
+    border-top:1px solid var(--border); margin-top:8px; padding-top:4px;
+  }
+  .menu-section-title{
+    font-size:11px; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--text-muted); padding:10px 12px 4px; font-weight:600;
+  }
+  .menu-checkbox-row{
+    display:flex; align-items:center; gap:10px;
+    padding:8px 12px; font-size:13px; color:var(--text-muted);
+  }
+  .menu-checkbox-row input[type="checkbox"]{
+    width:16px; height:16px; accent-color:var(--accent); cursor:pointer; flex-shrink:0;
+  }
+  .menu-checkbox-row label{ cursor:pointer; user-select:none; }
+
+  .menu-slider-row{
+    display:flex; align-items:center; gap:8px;
+    padding:0 12px 10px 38px; font-size:12px; color:var(--text-muted);
+    transition:opacity .15s ease;
+  }
+  .menu-slider-row.disabled{ opacity:.4; pointer-events:none; }
+  .menu-slider-row span{
+    font-family:var(--font-mono); font-size:11px; min-width:34px; text-align:right;
+  }
+
+  /* Custom quality sliders (share the same damped-drag engine as the seek bar) */
+  .quality-slider-wrap{
+    flex:1; min-width:0; display:flex; align-items:center; cursor:pointer; padding:6px 0;
+  }
+  .quality-slider-track{
+    position:relative; width:100%; height:4px; border-radius:2px;
+    background:var(--surface-3); transition:height .12s ease;
+  }
+  .quality-slider-wrap:hover .quality-slider-track, .quality-slider-wrap.dragging .quality-slider-track{ height:6px; }
+  .quality-slider-fill{
+    position:absolute; top:0; left:0; height:100%; width:0%;
+    background:var(--accent); border-radius:2px;
+  }
+  .quality-slider-thumb{
+    position:absolute; top:50%; left:0%; width:12px; height:12px;
+    border-radius:50%; background:var(--text); transform:translate(-50%,-50%);
+    box-shadow:0 0 0 2px rgba(0,0,0,.35);
+  }
+
+  .menu-footer{
+    margin-top:auto; padding:14px 10px 4px; font-size:11px;
+    color:var(--text-muted); border-top:1px solid var(--border);
+  }
+  .menu-footer kbd{
+    background:var(--surface-2); border:1px solid var(--border);
+    border-radius:4px; padding:1px 5px; font-family:var(--font-mono); font-size:10.5px;
+  }
+
+  /* ---------- Views ---------- */
+  .view{ display:none; }
+  .view.active{ display:block; }
+
+  /* ----- Load view ----- */
+  #view-load.active{
+    min-height:100vh; display:flex; align-items:center; justify-content:center;
+    padding:100px 20px 40px;
+    background:
+      radial-gradient(600px 300px at 50% 0%, rgba(108,140,255,.08), transparent 70%),
+      var(--bg);
+  }
+  .load-card{
+    width:100%; max-width:460px;
+    background:var(--surface-1); border:1px solid var(--border);
+    border-radius:var(--radius-lg); padding:28px 26px 26px;
+    box-shadow:var(--shadow);
+  }
+  .load-card h1{
+    font-size:20px; margin:0 0 4px; letter-spacing:-.01em;
+  }
+  .load-card .subtitle{
+    color:var(--text-muted); font-size:13.5px; margin:0 0 22px;
+  }
+
+  .dropzone{
+    display:none; /* only shown on pointer:fine + hover-capable devices, see media query below */
+    flex-direction:column; align-items:center; justify-content:center;
+    gap:8px; text-align:center;
+    border:1.5px dashed var(--border); border-radius:var(--radius-md);
+    padding:28px 16px; margin-bottom:20px; cursor:pointer;
+    color:var(--text-muted); transition:border-color .15s ease, background .15s ease;
+  }
+  .dropzone svg{ width:26px; height:26px; opacity:.7; }
+  .dropzone strong{ color:var(--text); font-size:13.5px; font-weight:600; }
+  .dropzone span{ font-size:12px; }
+  .dropzone.drag-over{
+    border-color:var(--accent); background:var(--accent-dim); color:var(--text);
+  }
+  @media (hover:hover) and (pointer:fine){
+    .dropzone{ display:flex; }
+  }
+
+  .divider-row{
+    display:flex; align-items:center; gap:10px; margin:4px 0 18px;
+    color:var(--text-muted); font-size:11.5px; text-transform:uppercase; letter-spacing:.08em;
+  }
+  .divider-row::before, .divider-row::after{
+    content:""; flex:1; height:1px; background:var(--border);
+  }
+  @media (hover:hover) and (pointer:fine){
+    .divider-row{ display:flex; }
+  }
+  .divider-row.hide-on-touch{ display:none; }
+  @media (hover:hover) and (pointer:fine){
+    .divider-row.hide-on-touch{ display:flex; }
+  }
+
+  #url-form{ display:flex; gap:8px; margin-bottom:14px; }
+  #url-input{
+    flex:1; background:var(--surface-2); border:1px solid var(--border);
+    color:var(--text); border-radius:var(--radius-sm); padding:11px 13px;
+    font-size:13.5px; min-width:0;
+  }
+  #url-input::placeholder{ color:var(--text-muted); }
+  .btn{
+    border:none; border-radius:var(--radius-sm); cursor:pointer;
+    font-size:13.5px; font-weight:600; padding:11px 16px;
+    transition:background .15s ease, transform .1s ease;
+    display:inline-flex; align-items:center; gap:8px; justify-content:center;
+  }
+  .btn:active{ transform:scale(.97); }
+  .btn-primary{ background:var(--accent); color:#0b0e14; }
+  .btn-primary:hover{ background:var(--accent-strong); }
+  .btn-secondary{
+    background:var(--surface-2); color:var(--text); border:1px solid var(--border);
+    width:100%;
+  }
+  .btn-secondary:hover{ background:var(--surface-3); }
+  .btn-danger{ background:var(--danger-dim); color:var(--danger); border:1px solid rgba(255,107,107,.3); }
+  .btn-danger:hover{ background:rgba(255,107,107,.22); }
+
+  #file-input{ display:none; }
+
+  .load-status{
+    display:none; align-items:center; gap:10px; margin-top:16px;
+    padding:10px 12px; border-radius:var(--radius-sm);
+    background:var(--surface-2); font-size:12.5px; color:var(--text-muted);
+  }
+  .load-status.active{ display:flex; }
+
+  .spinner{
+    width:16px; height:16px; border-radius:50%;
+    border:2px solid rgba(255,255,255,.18); border-top-color:var(--accent);
+    animation:spin .7s linear infinite; flex-shrink:0;
+  }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+
+  /* ----- Player view ----- */
+  #view-player.active{
+    position:fixed; inset:0; z-index:10; background:#000;
+  }
+  #video-stage{ position:relative; width:100%; height:100%; touch-action:manipulation; }
+  #video{
+    width:100%; height:100%; object-fit:contain; background:#000; display:block;
+  }
+
+  /* ----- Top bar: seek bar + unload button + video info (always visible in Player view) ----- */
+  .player-top-bar{
+    position:fixed; top:0; left:0; right:0; z-index:60;
+    display:flex; flex-direction:column; gap:2px; padding-bottom:8px;
+    background:linear-gradient(to bottom, rgba(0,0,0,.6), transparent);
+  }
+  .top-bar-row{
+    display:flex; align-items:center; gap:10px; padding:10px 14px 0 76px;
+  }
+  .video-info-row{
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:0 14px 0 76px; font-family:var(--font-mono); font-size:11.5px;
+    color:var(--text-muted);
+  }
+  .video-info-row .info-sep{ opacity:.4; }
+  .seek-bar-wrap{
+    flex:1; min-width:0; display:flex; align-items:center;
+    cursor:pointer; opacity:0; pointer-events:none; transition:opacity .15s ease;
+  }
+  .seek-bar-wrap.visible{ opacity:1; pointer-events:auto; }
+  .seek-bar-track{
+    position:relative; width:100%; height:4px; border-radius:2px;
+    background:rgba(255,255,255,.22); transition:height .12s ease;
+  }
+  .seek-bar-wrap:hover .seek-bar-track, .seek-bar-wrap.dragging .seek-bar-track{ height:6px; }
+  .seek-bar-buffered-container{ position:absolute; inset:0; z-index:1; pointer-events:none; }
+  .seek-bar-buffered-segment{
+    position:absolute; top:0; height:100%; border-radius:2px;
+    background:#f5a623; opacity:.6;
+  }
+  .seek-bar-fill{
+    position:absolute; top:0; left:0; height:100%; width:0%;
+    background:var(--accent); border-radius:2px; z-index:2;
+  }
+  .seek-bar-thumb{
+    position:absolute; top:50%; left:0%; width:12px; height:12px;
+    border-radius:50%; background:var(--text); transform:translate(-50%,-50%);
+    box-shadow:0 0 0 2px rgba(0,0,0,.35); z-index:3;
+  }
+  .unload-btn{
+    flex-shrink:0; width:34px; height:34px; border-radius:50%;
+    background:rgba(22,26,34,.75); border:1px solid var(--border); color:var(--text);
+    display:flex; align-items:center; justify-content:center; cursor:pointer;
+    transition:background .15s ease;
+  }
+  .unload-btn:hover{ background:var(--surface-3); }
+  .unload-btn svg{ width:15px; height:15px; }
+
+  /* ----- Tap feedback (seek + play/pause) ----- */
+  .seek-indicator{
+    position:absolute; top:50%; width:84px; height:84px; border-radius:50%;
+    background:rgba(0,0,0,.55); color:#fff;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+    transform:translateY(-50%) scale(.8); opacity:0; pointer-events:none;
+    transition:opacity .18s ease, transform .18s ease; z-index:6;
+  }
+  .seek-indicator.left{ left:9%; }
+  .seek-indicator.right{ right:9%; }
+  .seek-indicator.show{ opacity:1; transform:translateY(-50%) scale(1); }
+  .seek-indicator svg{ width:24px; height:24px; }
+  .seek-indicator span{ font-size:12px; font-weight:600; font-family:var(--font-mono); }
+
+  .center-flash{
+    position:absolute; top:50%; left:50%; width:64px; height:64px; border-radius:50%;
+    background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center;
+    transform:translate(-50%,-50%) scale(.7); opacity:0; pointer-events:none;
+    transition:opacity .18s ease, transform .18s ease; z-index:6;
+  }
+  .center-flash.show{ opacity:1; transform:translate(-50%,-50%) scale(1); }
+  .center-flash svg{ width:26px; height:26px; color:#fff; }
+
+  /* ----- Capture notification (top-left) ----- */
+  .capture-note-container{
+    position:fixed; top:86px; left:16px; z-index:395;
+    display:flex; flex-direction:column; gap:6px; pointer-events:none;
+  }
+  .capture-note{
+    font-size:20px; line-height:1; background:var(--surface-2);
+    border:1px solid var(--border); border-radius:10px; padding:6px 10px;
+    box-shadow:var(--shadow); opacity:0; transform:translateY(-6px);
+    transition:opacity .22s ease, transform .22s ease;
+  }
+  .capture-note.show{ opacity:1; transform:translateY(0); }
+
+  .player-loading{
+    position:absolute; inset:0; display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:14px;
+    background:rgba(13,15,20,.72); z-index:5; text-align:center; padding:20px;
+  }
+  .player-loading.active{ display:flex; }
+  .player-loading .spinner-lg{
+    width:40px; height:40px; border-radius:50%;
+    border:3px solid rgba(255,255,255,.15); border-top-color:var(--accent);
+    animation:spin .8s linear infinite;
+  }
+  .player-loading.error .spinner-lg{ display:none; }
+  .player-loading p{ margin:0; font-size:14px; color:var(--text); }
+  .player-loading.error p{ color:var(--danger); }
+  .player-loading .back-link{
+    margin-top:4px; background:none; border:1px solid var(--border);
+    color:var(--text-muted); padding:8px 14px; border-radius:var(--radius-sm);
+    font-size:12.5px; cursor:pointer; display:none;
+  }
+  .player-loading.error .back-link{ display:inline-flex; }
+  .player-loading .back-link:hover{ color:var(--text); border-color:var(--text-muted); }
+
+  .fixed-controls{
+    position:fixed; right:20px; bottom:24px; z-index:40;
+    display:flex; flex-direction:column; align-items:center; gap:10px;
+  }
+
+  .speed-display{
+    background:var(--surface-2); border:1px solid var(--border);
+    color:var(--text); font-family:var(--font-mono); font-size:12.5px;
+    padding:5px 11px; border-radius:12px; opacity:0; transform:translateY(4px);
+    transition:opacity .18s ease, transform .18s ease; pointer-events:none;
+  }
+  .speed-display.show{ opacity:1; transform:translateY(0); }
+
+  .speed-btn{
+    width:38px; height:38px; border-radius:50%; border:1px solid var(--border);
+    background:var(--surface-2); color:var(--text); cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:background .15s ease, transform .12s ease;
+  }
+  .speed-btn:hover{ background:var(--surface-3); }
+  .speed-btn:active{ transform:scale(.92); }
+  .speed-btn svg{ width:16px; height:16px; }
+
+  .capture-btn{
+    display:none; width:70px; height:70px; border-radius:50%;
+    background:var(--accent); border:4px solid rgba(240,242,245,.9);
+    box-shadow:0 6px 22px rgba(108,140,255,.45);
+    cursor:pointer; align-items:center; justify-content:center;
+    transition:transform .12s ease, box-shadow .15s ease;
+    margin-top:2px;
+  }
+  .capture-btn.visible{ display:flex; }
+  .capture-btn:hover{ transform:scale(1.05); }
+  .capture-btn:active{ transform:scale(.94); }
+  .capture-btn:disabled{ opacity:.4; cursor:not-allowed; transform:none; }
+  .capture-btn svg{ width:28px; height:28px; color:#0b0e14; }
+
+  .flash-overlay{
+    position:fixed; inset:0; background:#fff; opacity:0;
+    z-index:500; pointer-events:none;
+  }
+  .flash-overlay.active{ animation:flash .35s ease-out; }
+  @keyframes flash{ 0%{ opacity:.85; } 100%{ opacity:0; } }
+
+  /* ----- Gallery view ----- */
+  #view-gallery.active{
+    min-height:100vh; padding:90px 24px 60px;
+    max-width:1180px; margin:0 auto;
+  }
+  .gallery-header{
+    display:flex; align-items:center; justify-content:space-between;
+    gap:14px; margin-bottom:22px; flex-wrap:wrap;
+  }
+  .gallery-header h1{ font-size:20px; margin:0; }
+  .gallery-header .count-label{
+    color:var(--text-muted); font-size:13px; margin-top:2px;
+  }
+  .gallery-grid{
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
+    gap:16px;
+  }
+  .gallery-card{
+    background:var(--surface-1); border:1px solid var(--border);
+    border-radius:var(--radius-md); overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+  .gallery-card img{
+    width:100%; aspect-ratio:16/9; object-fit:cover; background:#000; display:block;
+  }
+  .gallery-card-info{
+    padding:10px 12px; display:flex; align-items:center; justify-content:space-between; gap:8px;
+  }
+  .gallery-timestamp{
+    font-family:var(--font-mono); font-size:12px; color:var(--text-muted);
+  }
+  .gallery-actions{ display:flex; gap:4px; }
+  .icon-btn{
+    width:30px; height:30px; border-radius:8px; border:1px solid var(--border);
+    background:var(--surface-2); color:var(--text-muted); cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+    transition:background .15s ease, color .15s ease;
+  }
+  .icon-btn svg{ width:14px; height:14px; }
+  .icon-btn:hover{ background:var(--surface-3); color:var(--text); }
+  .icon-btn.danger:hover{ background:var(--danger-dim); color:var(--danger); }
+  .icon-btn.downloaded{ background:#22c55e; border-color:#22c55e; color:#0b0e14; }
+  .icon-btn.downloaded:hover{ background:#22c55e; color:#0b0e14; }
+
+  .gallery-empty{
+    grid-column:1/-1; text-align:center; color:var(--text-muted);
+    padding:60px 20px; font-size:13.5px;
+  }
+  .gallery-empty svg{ width:34px; height:34px; opacity:.5; margin-bottom:10px; }
+
+  /* ---------- Toasts ---------- */
+  .toast-container{
+    position:fixed; bottom:22px; left:50%; transform:translateX(-50%);
+    z-index:400; display:flex; flex-direction:column; gap:8px; align-items:center;
+    width:min(360px,90vw);
+  }
+  .toast{
+    background:var(--surface-2); border:1px solid var(--border);
+    border-left:3px solid var(--text-muted);
+    color:var(--text); padding:11px 14px; border-radius:var(--radius-sm);
+    font-size:13px; box-shadow:var(--shadow);
+    opacity:0; transform:translateY(8px); transition:opacity .22s ease, transform .22s ease;
+    width:100%;
+  }
+  .toast.show{ opacity:1; transform:translateY(0); }
+  .toast-success{ border-left-color:var(--accent); }
+  .toast-error{ border-left-color:var(--danger); }
+  .toast-info{ border-left-color:var(--text-muted); }
+
+  /* ---------- Responsive tweaks ---------- */
+  @media (max-width:640px){
+    .capture-btn{ width:58px; height:58px; }
+    .capture-btn svg{ width:23px; height:23px; }
+    .speed-btn{ width:34px; height:34px; }
+    .fixed-controls{ right:14px; bottom:18px; }
+    .gallery-grid{ grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:12px; }
+    #view-gallery.active{ padding:84px 14px 50px; }
+    .load-card{ padding:22px 18px 20px; }
+    .seek-indicator{ width:64px; height:64px; }
+    .seek-indicator svg{ width:20px; height:20px; }
+    .capture-note-container{ top:80px; left:10px; }
+    .capture-note{ font-size:17px; padding:5px 8px; }
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    *{ animation-duration:.001ms !important; transition-duration:.001ms !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <button class="hamburger-btn" id="hamburger-btn" aria-label="Open menu" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
+
+  <div class="backdrop" id="backdrop"></div>
+
+  <nav class="side-menu" id="side-menu" aria-label="Main navigation">
+    <div class="menu-title">FrameForge</div>
+
+    <button class="menu-item active" data-view="load" aria-current="page">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      <span class="label">Load Video</span>
+    </button>
+
+    <button class="menu-item" data-view="player">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+      <span class="label">Player</span>
+    </button>
+
+    <button class="menu-item" data-view="gallery">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+      <span class="label">Captured Images</span>
+      <span class="badge" id="gallery-badge">0</span>
+    </button>
+
+    <div class="menu-settings">
+      <div class="menu-section-title">Capture Settings</div>
+
+      <div class="menu-checkbox-row">
+        <input type="checkbox" id="jpg-checkbox">
+        <label for="jpg-checkbox">Save as JPG</label>
+      </div>
+      <div class="menu-slider-row disabled" id="jpg-quality-row">
+        <span>Quality</span>
+        <div class="quality-slider-wrap" id="jpg-quality-wrap" role="slider" aria-label="JPG quality" tabindex="-1">
+          <div class="quality-slider-track" id="jpg-quality-track">
+            <div class="quality-slider-fill" id="jpg-quality-fill"></div>
+            <div class="quality-slider-thumb" id="jpg-quality-thumb"></div>
+          </div>
+        </div>
+        <span id="jpg-quality-value">90%</span>
+      </div>
+
+      <div class="menu-checkbox-row">
+        <input type="checkbox" id="webp-checkbox">
+        <label for="webp-checkbox">Save as WebP</label>
+      </div>
+      <div class="menu-slider-row disabled" id="webp-quality-row">
+        <span>Quality</span>
+        <div class="quality-slider-wrap" id="webp-quality-wrap" role="slider" aria-label="WebP quality" tabindex="-1">
+          <div class="quality-slider-track" id="webp-quality-track">
+            <div class="quality-slider-fill" id="webp-quality-fill"></div>
+            <div class="quality-slider-thumb" id="webp-quality-thumb"></div>
+          </div>
+        </div>
+        <span id="webp-quality-value">90%</span>
+      </div>
+
+      <div class="menu-checkbox-row">
+        <input type="checkbox" id="capture-and-save-checkbox">
+        <label for="capture-and-save-checkbox">Capture and save</label>
+      </div>
+    </div>
+
+    <div class="menu-footer">
+      Shortcuts: <kbd>l</kbd> load · <kbd>v</kbd> player · <kbd>g</kbd> gallery · <kbd>space</kbd> capture
+    </div>
+  </nav>
+
+  <main>
+    <!-- ===== Load view ===== -->
+    <section class="view active" id="view-load">
+      <div class="load-card">
+        <h1>Load a video</h1>
+        <p class="subtitle">Everything runs locally in your browser — nothing is uploaded anywhere.</p>
+
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Drag and drop a video file here, or click to browse">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <strong>Drag &amp; drop a video</strong>
+          <span>or click to browse</span>
+        </div>
+
+        <div class="divider-row hide-on-touch">or</div>
+
+        <form id="url-form">
+          <input type="url" id="url-input" placeholder="https://example.com/video.mp4" aria-label="Video URL" required>
+          <button type="submit" class="btn btn-primary">Load</button>
+        </form>
+
+        <label class="btn btn-secondary" id="browse-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Browse for a video file
+          <input type="file" id="file-input" accept="video/*,.avi,.3gp,.mkv,.mts,.m2ts,.flv,.wmv,.ogv">
+        </label>
+
+        <div class="load-status" id="load-status">
+          <div class="spinner"></div>
+          <span id="load-status-text">Loading video…</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Player view ===== -->
+    <section class="view" id="view-player">
+      <div class="player-top-bar">
+        <div class="top-bar-row">
+          <div class="seek-bar-wrap" id="seek-bar-wrap" role="slider" aria-label="Seek" tabindex="0">
+            <div class="seek-bar-track" id="seek-bar-track">
+              <div class="seek-bar-buffered-container" id="seek-bar-buffered-container"></div>
+              <div class="seek-bar-fill" id="seek-bar-fill"></div>
+              <div class="seek-bar-thumb" id="seek-bar-thumb"></div>
+            </div>
+          </div>
+          <button class="unload-btn" id="unload-btn" aria-label="Unload video" title="Unload video">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div class="video-info-row" id="video-info-row">
+          <span id="info-resolution">—</span>
+          <span class="info-sep">|</span>
+          <span id="info-filesize">—</span>
+          <span class="info-sep">|</span>
+          <span id="info-time">00:00:00 / 00:00:00</span>
+        </div>
+      </div>
+
+      <div id="video-stage">
+        <video id="video" playsinline preload="auto"></video>
+
+        <div class="seek-indicator left" id="seek-indicator-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
+          <span>1s</span>
+        </div>
+        <div class="seek-indicator right" id="seek-indicator-right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
+          <span>1s</span>
+        </div>
+        <div class="center-flash" id="center-flash"></div>
+
+        <div class="player-loading" id="player-loading">
+          <div class="spinner-lg"></div>
+          <p id="player-loading-text">Loading video…</p>
+          <button class="back-link" id="loading-back-btn">Back to Load</button>
+        </div>
+      </div>
+
+      <div class="fixed-controls">
+        <div class="speed-display" id="speed-display">1.00×</div>
+        <button class="speed-btn" id="speed-up" aria-label="Increase playback speed" title="Increase speed">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+        </button>
+        <button class="speed-btn" id="speed-down" aria-label="Decrease playback speed" title="Decrease speed">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <button class="speed-btn" id="frame-backward-btn" aria-label="Step backward one frame" title="Previous frame">
+          <svg viewBox="0 0 24 24" fill="currentColor"><rect x="3.5" y="4" width="2.5" height="16"/><polygon points="20 4 8 12 20 20 20 4"/></svg>
+        </button>
+        <button class="speed-btn" id="frame-forward-btn" aria-label="Step forward one frame" title="Next frame">
+          <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="4 4 16 12 4 20 4 4"/><rect x="18" y="4" width="2.5" height="16"/></svg>
+        </button>
+        <button class="capture-btn" id="capture-btn" aria-label="Capture Frame" title="Capture Frame" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ===== Gallery view ===== -->
+    <section class="view" id="view-gallery">
+      <div class="gallery-header">
+        <div>
+          <h1>Captured Images</h1>
+          <div class="count-label" id="gallery-count-label">0 frames</div>
+        </div>
+        <button class="btn btn-danger" id="clear-all-btn">Clear All</button>
+      </div>
+      <div class="gallery-grid" id="gallery-grid">
+        <div class="gallery-empty" id="gallery-empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          <div>No frames captured yet. Load a video and hit capture.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="flash-overlay" id="flash-overlay"></div>
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+  <div class="capture-note-container" id="capture-note-container" aria-live="polite"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  /* ---------------- Constants ---------------- */
+  var VIDEO_EXTENSIONS = ['mp4','webm','avi','3gp','mov','mkv','flv','wmv','m4v','mpg','mpeg','ogv','ogg','mts','m2ts'];
+  var LOAD_TIMEOUT_MS = 15000;
+
+  /* ---------------- State ---------------- */
+  var currentView = 'load';
+  var sourceBaseName = '';
+  var capturedImages = []; // {id, blob, url, timestamp, filename}
+  var loadTimeoutHandle = null;
+  var loadMode = null; // 'url' | 'file' | null
+  var speedDisplayTimeout = null;
+  var pendingUrl = null;
+  var urlRetryWithoutCors = false;
+  var captureAndSave = false;
+  var captureFormat = 'png'; // 'png' | 'jpeg' | 'webp'
+  var jpgQuality = 0.9;
+  var webpQuality = 0.9;
+  var isDraggingSeek = false;
+  var lastTapTime = 0;
+  var lastTapSide = null;
+  var singleTapTimer = null;
+  var seekTierIndex = 0;
+  var lastSeekActionTime = 0;
+  var videoLoadToken = 0;
+  var currentVideoSizeBytes = null;
+
+  /* ---------------- Helpers ---------------- */
+  function $(sel, root){ return (root || document).querySelector(sel); }
+  function $all(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function pad(n, len){ len = len || 2; return String(n).padStart(len, '0'); }
+
+  function formatFileSize(bytes){
+    if(bytes === null || bytes === undefined || isNaN(bytes)) return '—';
+    var MB = 1024 * 1024;
+    var GB = 1024 * 1024 * 1024;
+    if(bytes >= GB) return (bytes / GB).toFixed(2) + ' GB';
+    return (bytes / MB).toFixed(2) + ' MB';
+  }
+
+  function formatClockTime(totalSeconds){
+    if(!isFinite(totalSeconds) || isNaN(totalSeconds)) totalSeconds = 0;
+    var h = Math.floor(totalSeconds / 3600);
+    var m = Math.floor((totalSeconds % 3600) / 60);
+    var s = Math.floor(totalSeconds % 60);
+    return pad(h) + ':' + pad(m) + ':' + pad(s);
+  }
+
+  var videoEl = $('#video');
+  var infoResolutionEl = $('#info-resolution');
+  var infoFilesizeEl = $('#info-filesize');
+  var infoTimeEl = $('#info-time');
+  var seekBufferedContainer = $('#seek-bar-buffered-container');
+
+  /* ---------------- Navigation ---------------- */
+  function navigateTo(view){
+    currentView = view;
+    $all('.view').forEach(function(v){ v.classList.toggle('active', v.id === 'view-' + view); });
+    $all('.menu-item').forEach(function(b){
+      var active = b.dataset.view === view;
+      b.classList.toggle('active', active);
+      if(active){ b.setAttribute('aria-current','page'); } else { b.removeAttribute('aria-current'); }
+    });
+    closeMenu();
+  }
+
+  /* ---------------- Menu ---------------- */
+  function openMenu(){
+    $('#side-menu').classList.add('open');
+    $('#backdrop').classList.add('open');
+    $('#hamburger-btn').setAttribute('aria-expanded','true');
+  }
+  function closeMenu(){
+    $('#side-menu').classList.remove('open');
+    $('#backdrop').classList.remove('open');
+    $('#hamburger-btn').setAttribute('aria-expanded','false');
+  }
+  function toggleMenu(){
+    $('#side-menu').classList.contains('open') ? closeMenu() : openMenu();
+  }
+
+  /* ---------------- Toasts ---------------- */
+  function showToast(message, type){
+    type = type || 'info';
+    var container = $('#toast-container');
+    var toast = document.createElement('div');
+    toast.className = 'toast toast-' + type;
+    toast.textContent = message;
+    container.appendChild(toast);
+    requestAnimationFrame(function(){ toast.classList.add('show'); });
+    setTimeout(function(){
+      toast.classList.remove('show');
+      setTimeout(function(){ toast.remove(); }, 300);
+    }, 3500);
+  }
+
+  /* Dedicated top-left notification for successful captures — icon only */
+  function showCaptureNotification(){
+    var container = $('#capture-note-container');
+    var note = document.createElement('div');
+    note.className = 'capture-note';
+    note.textContent = '✅';
+    container.appendChild(note);
+    requestAnimationFrame(function(){ note.classList.add('show'); });
+    setTimeout(function(){
+      note.classList.remove('show');
+      setTimeout(function(){ note.remove(); }, 250);
+    }, 1200);
+  }
+
+  /* ---------------- Filename derivation ---------------- */
+  function fallbackName(){
+    var d = new Date();
+    return 'video_' + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate());
+  }
+
+  function baseNameFromUrl(url){
+    try{
+      var clean = url.split('#')[0].split('?')[0];
+      var parts = clean.split('/').filter(Boolean);
+      var segment = parts.length ? parts[parts.length-1] : '';
+      try{ segment = decodeURIComponent(segment); }catch(e){}
+      var lower = segment.toLowerCase();
+      for(var i=0;i<VIDEO_EXTENSIONS.length;i++){
+        var ext = VIDEO_EXTENSIONS[i];
+        if(lower.endsWith('.' + ext)){
+          var base = segment.slice(0, segment.length - (ext.length+1));
+          return base || fallbackName();
+        }
+      }
+      return fallbackName();
+    }catch(e){
+      return fallbackName();
+    }
+  }
+
+  function baseNameFromFile(file){
+    var name = file.name || '';
+    var idx = name.lastIndexOf('.');
+    var base = idx > 0 ? name.slice(0, idx) : name;
+    return base || fallbackName();
+  }
+
+  function formatFileTimestamp(totalSeconds){
+    var h = Math.floor(totalSeconds/3600);
+    var m = Math.floor((totalSeconds%3600)/60);
+    var s = Math.floor(totalSeconds%60);
+    var frac = totalSeconds - Math.floor(totalSeconds);
+    var ssss = Math.min(9999, Math.floor(frac*10000));
+    return pad(h) + pad(m) + pad(s) + '.' + String(ssss).padStart(4,'0');
+  }
+
+  function formatLabelTimestamp(totalSeconds){
+    var h = Math.floor(totalSeconds/3600);
+    var m = Math.floor((totalSeconds%3600)/60);
+    var s = Math.floor(totalSeconds%60);
+    var cs = Math.floor((totalSeconds - Math.floor(totalSeconds))*100);
+    return pad(h) + ':' + pad(m) + ':' + pad(s) + '.' + pad(cs);
+  }
+
+  /* ---------------- Loading state UI ---------------- */
+  function showLoadStatus(show, message){
+    var el = $('#load-status');
+    el.classList.toggle('active', !!show);
+    $('#load-status-text').textContent = message || 'Loading video…';
+  }
+  function showPlayerLoading(show, isError){
+    var overlay = $('#player-loading');
+    overlay.classList.toggle('active', !!show);
+    overlay.classList.toggle('error', !!isError);
+    $('#player-loading-text').textContent = isError ? 'Could not load video.' : 'Loading video…';
+  }
+  function updateCaptureAvailability(ready){
+    var btn = $('#capture-btn');
+    btn.classList.toggle('visible', !!ready);
+    btn.disabled = !ready;
+    $('#seek-bar-wrap').classList.toggle('visible', !!ready);
+  }
+
+  function clearLoadTimeout(){
+    if(loadTimeoutHandle){ clearTimeout(loadTimeoutHandle); loadTimeoutHandle = null; }
+  }
+  function armLoadTimeout(){
+    clearLoadTimeout();
+    loadTimeoutHandle = setTimeout(function(){
+      if(videoEl.readyState < 1){
+        var msg = 'Video load timed out after 15 seconds.';
+        if(loadMode === 'file'){ showLoadStatus(false); }
+        else if(loadMode === 'url'){ showPlayerLoading(true, true); }
+        showToast(msg, 'error');
+        loadMode = null;
+      }
+    }, LOAD_TIMEOUT_MS);
+  }
+
+  /* ---------------- Video loading ---------------- */
+  function hideNativeControls(){
+    videoEl.controls = false;
+    videoEl.removeAttribute('controls');
+  }
+
+  function resetVideoInfoDisplay(){
+    infoResolutionEl.textContent = '—';
+    infoFilesizeEl.textContent = '—';
+    infoTimeEl.textContent = '00:00:00 / 00:00:00';
+    currentVideoSizeBytes = null;
+    if(seekBufferedContainer) seekBufferedContainer.innerHTML = '';
+  }
+
+  function fetchVideoSizeForUrl(url, token){
+    // Best-effort only: a cross-origin HEAD request commonly fails or omits
+    // Content-Length unless the server explicitly allows/exposes it via CORS.
+    // Failing silently here is expected and not an error condition.
+    fetch(url, { method: 'HEAD' }).then(function(resp){
+      if(token !== videoLoadToken) return; // a newer load has since started
+      var len = resp.headers.get('content-length');
+      if(len){
+        currentVideoSizeBytes = parseInt(len, 10);
+        infoFilesizeEl.textContent = formatFileSize(currentVideoSizeBytes);
+      }
+    }).catch(function(){});
+  }
+
+  function attemptUrlLoad(url, useCors){
+    if(videoEl.src && videoEl.src.startsWith('blob:')) URL.revokeObjectURL(videoEl.src);
+    hideNativeControls();
+    if(useCors){
+      videoEl.crossOrigin = 'anonymous';
+    } else {
+      videoEl.removeAttribute('crossorigin');
+      videoEl.crossOrigin = null;
+    }
+    videoEl.src = url;
+    videoEl.load();
+  }
+
+  function loadVideoFromUrl(url){
+    if(!url || !url.trim()){ showToast('Please enter a video URL.', 'error'); return; }
+    url = url.trim();
+    pendingUrl = url;
+    urlRetryWithoutCors = false;
+    sourceBaseName = baseNameFromUrl(url);
+    updateCaptureAvailability(false);
+    loadMode = 'url';
+    videoLoadToken++;
+    resetVideoInfoDisplay();
+    fetchVideoSizeForUrl(url, videoLoadToken);
+    showPlayerLoading(true, false);
+    navigateTo('player');
+    // Request the video with CORS enabled first so captured frames aren't
+    // blocked by canvas tainting. If the server doesn't support CORS, this
+    // load will fail and we transparently retry without it (playback will
+    // still work, but frame capture may then be blocked by the browser).
+    attemptUrlLoad(url, true);
+    armLoadTimeout();
+  }
+
+  function isLikelyVideoFile(file){
+    if(file.type && file.type.startsWith('video/')) return true;
+    var name = (file.name || '').toLowerCase();
+    return VIDEO_EXTENSIONS.some(function(ext){ return name.endsWith('.' + ext); });
+  }
+
+  function unloadVideo(){
+    // Cancels any in-progress load/buffering and clears the loaded video,
+    // without touching frames already captured into the gallery.
+    clearLoadTimeout();
+    loadMode = null;
+    pendingUrl = null;
+    urlRetryWithoutCors = false;
+    videoLoadToken++; // invalidates any in-flight size fetch for the old video
+
+    videoEl.pause();
+    if(videoEl.src && videoEl.src.startsWith('blob:')) URL.revokeObjectURL(videoEl.src);
+    videoEl.removeAttribute('src');
+    videoEl.load(); // resets the element and aborts any pending network fetch
+
+    sourceBaseName = '';
+    updateCaptureAvailability(false);
+    showPlayerLoading(false, false);
+    showLoadStatus(false);
+    resetVideoInfoDisplay();
+    seekSlider.setValue(0);
+
+    navigateTo('load');
+    showToast('Video unloaded.', 'info');
+  }
+
+  function loadVideoFromFile(file){
+    if(!file){ return; }
+    if(!isLikelyVideoFile(file)){
+      showToast('Please choose a valid video file.', 'error');
+      return;
+    }
+    sourceBaseName = baseNameFromFile(file);
+    updateCaptureAvailability(false);
+    loadMode = 'file';
+    videoLoadToken++;
+    resetVideoInfoDisplay();
+    currentVideoSizeBytes = file.size;
+    infoFilesizeEl.textContent = formatFileSize(file.size);
+    showLoadStatus(true);
+    if(videoEl.src && videoEl.src.startsWith('blob:')) URL.revokeObjectURL(videoEl.src);
+    hideNativeControls();
+    videoEl.src = URL.createObjectURL(file);
+    videoEl.load();
+    armLoadTimeout();
+  }
+
+  function onVideoReady(){
+    clearLoadTimeout();
+    updateCaptureAvailability(true);
+    infoResolutionEl.textContent = videoEl.videoWidth + 'x' + videoEl.videoHeight;
+    updateSeekBarUI();
+    if(loadMode === 'file'){
+      showLoadStatus(false);
+      navigateTo('player');
+    } else if(loadMode === 'url'){
+      showPlayerLoading(false, false);
+    }
+    loadMode = null;
+  }
+
+  function onVideoError(){
+    if(loadMode === 'url' && !urlRetryWithoutCors && pendingUrl){
+      // The CORS-enabled attempt failed (server likely doesn't send the
+      // right headers). Retry without crossOrigin so playback still works.
+      urlRetryWithoutCors = true;
+      clearLoadTimeout();
+      attemptUrlLoad(pendingUrl, false);
+      armLoadTimeout();
+      return;
+    }
+    clearLoadTimeout();
+    updateCaptureAvailability(false);
+    if(loadMode === 'file'){
+      showLoadStatus(false);
+      showToast('Failed to load video. Check the file format.', 'error');
+    } else if(loadMode === 'url'){
+      showPlayerLoading(true, true);
+      showToast('Failed to load video. Check the URL, or the file may be an unsupported format.', 'error');
+    }
+    loadMode = null;
+  }
+
+  videoEl.addEventListener('loadedmetadata', onVideoReady);
+  videoEl.addEventListener('error', onVideoError);
+
+  /* ---------------- Frame capture ---------------- */
+  function isVideoReadyForCapture(){
+    return videoEl && videoEl.readyState >= 1 && videoEl.videoWidth > 0 && videoEl.videoHeight > 0;
+  }
+
+  function triggerFlash(){
+    var flash = $('#flash-overlay');
+    flash.classList.remove('active');
+    void flash.offsetWidth; // restart animation
+    flash.classList.add('active');
+  }
+
+  function makeId(){
+    if(window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+  }
+
+  function getCaptureFormatInfo(){
+    if(captureFormat === 'jpeg') return { mime: 'image/jpeg', ext: 'jpg', quality: jpgQuality };
+    if(captureFormat === 'webp') return { mime: 'image/webp', ext: 'webp', quality: webpQuality };
+    return { mime: 'image/png', ext: 'png', quality: undefined };
+  }
+
+  function captureFrame(){
+    if(currentView !== 'player'){ return; }
+    if(!isVideoReadyForCapture()){
+      showToast('Video is not ready yet — wait for it to start loading.', 'error');
+      return;
+    }
+    var canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth;
+    canvas.height = videoEl.videoHeight;
+    var ctx = canvas.getContext('2d');
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    var currentTime = videoEl.currentTime;
+    var fmt = getCaptureFormatInfo();
+    try{
+      canvas.toBlob(function(blob){
+        if(!blob){ showToast('Could not capture frame.', 'error'); return; }
+        var url = URL.createObjectURL(blob);
+        var id = makeId();
+        var filename = sourceBaseName + '_' + formatFileTimestamp(currentTime) + '.' + fmt.ext;
+        var item = { id: id, blob: blob, url: url, timestamp: currentTime, filename: filename };
+        capturedImages.push(item);
+        addGalleryCard(item);
+        updateGalleryBadge();
+        showCaptureNotification();
+        if(captureAndSave){
+          downloadImage(id);
+          markDownloaded(id);
+        }
+      }, fmt.mime, fmt.quality);
+    }catch(err){
+      showToast('This video\'s source blocks frame capture (cross-origin restriction). Try loading it as a local file instead.', 'error');
+      return;
+    }
+    triggerFlash();
+  }
+
+  /* ---------------- Speed control ---------------- */
+  function showSpeedDisplay(rate){
+    var el = $('#speed-display');
+    el.textContent = rate.toFixed(2) + '×';
+    el.classList.add('show');
+    clearTimeout(speedDisplayTimeout);
+    speedDisplayTimeout = setTimeout(function(){ el.classList.remove('show'); }, 2000);
+  }
+  function changeSpeed(delta){
+    if(!videoEl) return;
+    var rate = videoEl.playbackRate + delta;
+    rate = Math.round(rate * 4) / 4;
+    rate = Math.min(16, Math.max(0.25, rate));
+    videoEl.playbackRate = rate;
+    showSpeedDisplay(rate);
+  }
+
+  /* ---------------- Generic custom slider engine ---------------- */
+  // Shared by the seek bar and the JPG/WebP quality sliders.
+  // - A plain click/tap jumps straight to the clicked position (expected).
+  // - Continued dragging moves the value by a DAMPED fraction of the
+  //   pointer's movement, so a given drag distance changes the value less
+  //   than a plain 1:1 mapping would — this is what makes dragging feel
+  //   "less sensitive" and keeps a small hand tremor from causing a big
+  //   value jump.
+  // - onInput fires on every computed value (cheap — live visual/label
+  //   feedback only). onCommit fires the authoritative update, throttled to
+  //   at most once per animation frame, so e.g. video.currentTime isn't
+  //   written dozens of times per second while scrubbing.
+  var SLIDER_DRAG_DAMPING = 0.4;
+
+  function setupCustomSlider(config){
+    var dragging = false;
+    var anchorX = 0;
+    var anchorValue = 0;
+    var rafPending = false;
+    var pendingValue = null;
+
+    function clamp(v){
+      var min = config.getMin(), max = config.getMax();
+      return Math.min(max, Math.max(min, v));
+    }
+    function applyStep(v){
+      if(config.step){ v = Math.round(v / config.step) * config.step; }
+      return clamp(v);
+    }
+    function valueToPct(v){
+      var min = config.getMin(), max = config.getMax();
+      if(max === min) return 0;
+      return (v - min) / (max - min) * 100;
+    }
+    function render(v){
+      var pct = valueToPct(v);
+      config.fillEl.style.width = pct + '%';
+      config.thumbEl.style.left = pct + '%';
+    }
+    function clientXToValue(clientX){
+      var min = config.getMin(), max = config.getMax();
+      var rect = config.trackEl.getBoundingClientRect();
+      if(rect.width === 0) return min;
+      var pct = (clientX - rect.left) / rect.width;
+      pct = Math.min(1, Math.max(0, pct));
+      return min + pct * (max - min);
+    }
+    function scheduleCommit(v){
+      pendingValue = v;
+      if(rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(function(){
+        rafPending = false;
+        if(pendingValue !== null){ config.onCommit(pendingValue); }
+      });
+    }
+
+    config.handleEl.addEventListener('pointerdown', function(e){
+      if(config.isEnabled && !config.isEnabled()) return;
+      dragging = true;
+      var v = applyStep(clientXToValue(e.clientX));
+      anchorX = e.clientX;
+      anchorValue = v;
+      render(v);
+      config.onInput(v);
+      scheduleCommit(v);
+      if(config.handleEl.setPointerCapture){ config.handleEl.setPointerCapture(e.pointerId); }
+      config.handleEl.classList.add('dragging');
+      if(config.onDragStart) config.onDragStart();
+    });
+    config.handleEl.addEventListener('pointermove', function(e){
+      if(!dragging) return;
+      var min = config.getMin(), max = config.getMax();
+      var rect = config.trackEl.getBoundingClientRect();
+      var deltaPx = e.clientX - anchorX;
+      var deltaVal = rect.width === 0 ? 0 : (deltaPx / rect.width) * (max - min) * SLIDER_DRAG_DAMPING;
+      var v = applyStep(anchorValue + deltaVal);
+      render(v);
+      config.onInput(v);
+      scheduleCommit(v);
+    });
+    function endDrag(){
+      if(!dragging) return;
+      dragging = false;
+      config.handleEl.classList.remove('dragging');
+      if(pendingValue !== null){ config.onCommit(pendingValue); pendingValue = null; }
+      if(config.onDragEnd) config.onDragEnd();
+    }
+    config.handleEl.addEventListener('pointerup', endDrag);
+    config.handleEl.addEventListener('pointercancel', endDrag);
+
+    config.handleEl.addEventListener('keydown', function(e){
+      if(config.isEnabled && !config.isEnabled()) return;
+      var min = config.getMin(), max = config.getMax();
+      var step = config.step || (max - min) / 100;
+      var v = config.getValue();
+      var newVal = null;
+      if(e.key === 'ArrowRight' || e.key === 'ArrowUp'){ newVal = clamp(v + step); }
+      else if(e.key === 'ArrowLeft' || e.key === 'ArrowDown'){ newVal = clamp(v - step); }
+      else if(e.key === 'Home'){ newVal = min; }
+      else if(e.key === 'End'){ newVal = max; }
+      if(newVal !== null){
+        e.preventDefault();
+        render(newVal);
+        config.onInput(newVal);
+        config.onCommit(newVal);
+      }
+    });
+
+    return {
+      render: render,
+      setValue: function(v){ render(applyStep(v)); }
+    };
+  }
+
+  /* ---------------- Seek bar ---------------- */
+  var seekBarWrap = $('#seek-bar-wrap');
+  var seekBarTrack = $('#seek-bar-track');
+  var seekBarFill = $('#seek-bar-fill');
+  var seekBarThumb = $('#seek-bar-thumb');
+
+  function updateBufferedRanges(){
+    if(!seekBufferedContainer) return;
+    seekBufferedContainer.innerHTML = '';
+    if(!videoEl.duration || isNaN(videoEl.duration) || !videoEl.buffered) return;
+    var duration = videoEl.duration;
+    for(var i = 0; i < videoEl.buffered.length; i++){
+      var start = videoEl.buffered.start(i);
+      var end = videoEl.buffered.end(i);
+      var startPct = Math.min(100, Math.max(0, (start / duration) * 100));
+      var endPct = Math.min(100, Math.max(0, (end / duration) * 100));
+      var seg = document.createElement('div');
+      seg.className = 'seek-bar-buffered-segment';
+      seg.style.left = startPct + '%';
+      seg.style.width = (endPct - startPct) + '%';
+      seekBufferedContainer.appendChild(seg);
+    }
+  }
+
+  function updateTimeReadout(currentValue){
+    var totalStr = (videoEl.duration && isFinite(videoEl.duration)) ? formatClockTime(videoEl.duration) : '--:--:--';
+    infoTimeEl.textContent = formatClockTime(currentValue) + ' / ' + totalStr;
+  }
+
+  function updateSeekBarUI(){
+    updateBufferedRanges();
+    if(!videoEl.duration || isNaN(videoEl.duration)){
+      seekSlider.setValue(0);
+      updateTimeReadout(videoEl.currentTime || 0);
+      return;
+    }
+    seekSlider.setValue(videoEl.currentTime);
+    updateTimeReadout(videoEl.currentTime);
+  }
+
+  var seekSlider = setupCustomSlider({
+    handleEl: seekBarWrap,
+    trackEl: seekBarTrack,
+    fillEl: seekBarFill,
+    thumbEl: seekBarThumb,
+    step: 0,
+    isEnabled: function(){ return isVideoReadyForCapture(); },
+    getMin: function(){ return 0; },
+    getMax: function(){ return (videoEl.duration && isFinite(videoEl.duration)) ? videoEl.duration : 0; },
+    getValue: function(){ return videoEl.currentTime || 0; },
+    onInput: function(v){ updateTimeReadout(v); },
+    onCommit: function(v){ videoEl.currentTime = v; },
+    onDragStart: function(){ isDraggingSeek = true; },
+    onDragEnd: function(){ isDraggingSeek = false; }
+  });
+
+  videoEl.addEventListener('timeupdate', function(){
+    if(!isDraggingSeek) updateSeekBarUI();
+  });
+  videoEl.addEventListener('progress', updateBufferedRanges);
+
+  /* ---------------- Tap gestures: single tap = play/pause, double tap = seek ---------------- */
+  // Escalating seek amount for rapid consecutive double-taps: 1s, then 4s, then 7s.
+  // A double-tap only escalates if it lands within 300ms of the previous double-tap's
+  // seek action; otherwise the amount resets back to the first tier (1s).
+  var SEEK_TIERS = [1, 4, 7]; // seconds
+  var DOUBLE_TAP_MS = 300;
+
+  function seekBy(delta){
+    if(!videoEl.duration || isNaN(videoEl.duration)){
+      videoEl.currentTime = Math.max(0, videoEl.currentTime + delta);
+    } else {
+      videoEl.currentTime = Math.min(Math.max(videoEl.currentTime + delta, 0), videoEl.duration);
+    }
+    updateSeekBarUI();
+  }
+
+  function showSeekIndicator(side, amount){
+    var el = side === 'left' ? $('#seek-indicator-left') : $('#seek-indicator-right');
+    var label = el.querySelector('span');
+    if(label) label.textContent = amount + 's';
+    el.classList.remove('show');
+    void el.offsetWidth; // restart animation
+    el.classList.add('show');
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(function(){ el.classList.remove('show'); }, 550);
+  }
+
+  var ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+  var ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="3" width="5" height="18"/><rect x="14" y="3" width="5" height="18"/></svg>';
+
+  function showCenterFlash(kind){
+    var el = $('#center-flash');
+    el.innerHTML = kind === 'play' ? ICON_PLAY : ICON_PAUSE;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(function(){ el.classList.remove('show'); }, 500);
+  }
+
+  function togglePlayPause(){
+    if(!videoEl) return;
+    if(videoEl.paused){ videoEl.play(); showCenterFlash('play'); }
+    else { videoEl.pause(); showCenterFlash('pause'); }
+  }
+
+  /* ---------------- Frame stepping ---------------- */
+  // No cross-browser API reliably reports an arbitrary video's exact frame
+  // duration, so we approximate one frame as 1/30s (a common default) and
+  // always pause first, matching how frame-step controls typically behave.
+  var FRAME_STEP = 1 / 30;
+
+  function stepFrame(deltaFrames){
+    if(!isVideoReadyForCapture()) return;
+    if(!videoEl.paused) videoEl.pause();
+    var newTime = videoEl.currentTime + deltaFrames * FRAME_STEP;
+    if(videoEl.duration && !isNaN(videoEl.duration)){
+      newTime = Math.min(Math.max(newTime, 0), videoEl.duration);
+    } else {
+      newTime = Math.max(newTime, 0);
+    }
+    videoEl.currentTime = newTime;
+    updateSeekBarUI();
+  }
+
+  var videoStage = $('#video-stage');
+  videoStage.addEventListener('pointerup', function(e){
+    if(e.target.closest('.player-loading')) return;
+    if(!isVideoReadyForCapture()) return;
+
+    var rect = videoStage.getBoundingClientRect();
+    var x = e.clientX - rect.left;
+    var side = x < rect.width / 2 ? 'left' : 'right';
+    var now = Date.now();
+
+    if(now - lastTapTime < DOUBLE_TAP_MS && lastTapSide === side){
+      clearTimeout(singleTapTimer);
+      lastTapTime = 0;
+      lastTapSide = null;
+      e.preventDefault();
+
+      if(now - lastSeekActionTime <= 300){
+        seekTierIndex = Math.min(seekTierIndex + 1, SEEK_TIERS.length - 1);
+      } else {
+        seekTierIndex = 0;
+      }
+      var amount = SEEK_TIERS[seekTierIndex];
+      lastSeekActionTime = now;
+
+      seekBy(side === 'left' ? -amount : amount);
+      showSeekIndicator(side, amount);
+    } else {
+      lastTapTime = now;
+      lastTapSide = side;
+      clearTimeout(singleTapTimer);
+      singleTapTimer = setTimeout(function(){
+        togglePlayPause();
+      }, DOUBLE_TAP_MS);
+    }
+  });
+
+  /* ---------------- Gallery ---------------- */
+  function updateGalleryBadge(){
+    var count = capturedImages.length;
+    var badge = $('#gallery-badge');
+    badge.textContent = count;
+    badge.style.display = count > 0 ? 'inline-flex' : 'none';
+    $('#gallery-count-label').textContent = count + (count === 1 ? ' frame' : ' frames');
+  }
+
+  function removeEmptyState(){
+    var empty = $('#gallery-empty');
+    if(empty) empty.remove();
+  }
+  function showEmptyStateIfNeeded(){
+    if(capturedImages.length > 0) return;
+    if($('#gallery-empty')) return;
+    var grid = $('#gallery-grid');
+    var div = document.createElement('div');
+    div.className = 'gallery-empty';
+    div.id = 'gallery-empty';
+    div.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><div>No frames captured yet. Load a video and hit capture.</div>';
+    grid.appendChild(div);
+  }
+
+  function addGalleryCard(item){
+    removeEmptyState();
+    var grid = $('#gallery-grid');
+    var card = document.createElement('div');
+    card.className = 'gallery-card';
+    card.dataset.id = item.id;
+    card.innerHTML =
+      '<img src="' + item.url + '" alt="Captured frame at ' + formatLabelTimestamp(item.timestamp) + '" loading="lazy">' +
+      '<div class="gallery-card-info">' +
+        '<span class="gallery-timestamp">' + formatLabelTimestamp(item.timestamp) + '</span>' +
+        '<div class="gallery-actions">' +
+          '<button class="icon-btn" data-action="download" aria-label="Download frame" title="Download">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+          '</button>' +
+          '<button class="icon-btn danger" data-action="remove" aria-label="Remove frame" title="Remove">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+          '</button>' +
+        '</div>' +
+      '</div>';
+    grid.prepend(card);
+  }
+
+  function downloadImage(id){
+    var item = capturedImages.find(function(i){ return i.id === id; });
+    if(!item) return;
+    var a = document.createElement('a');
+    a.href = item.url;
+    a.download = item.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function markDownloaded(id){
+    var card = document.querySelector('.gallery-card[data-id="' + id + '"]');
+    if(!card) return;
+    var btn = card.querySelector('.icon-btn[data-action="download"]');
+    if(btn) btn.classList.add('downloaded');
+  }
+
+  function removeImage(id){
+    var idx = capturedImages.findIndex(function(i){ return i.id === id; });
+    if(idx === -1) return;
+    URL.revokeObjectURL(capturedImages[idx].url);
+    capturedImages.splice(idx, 1);
+    var card = document.querySelector('.gallery-card[data-id="' + id + '"]');
+    if(card) card.remove();
+    updateGalleryBadge();
+    showEmptyStateIfNeeded();
+  }
+
+  function clearAll(){
+    if(capturedImages.length === 0) return;
+    if(!confirm('Remove all captured frames? This cannot be undone.')) return;
+    capturedImages.forEach(function(i){ URL.revokeObjectURL(i.url); });
+    capturedImages = [];
+    $('#gallery-grid').innerHTML = '';
+    updateGalleryBadge();
+    showEmptyStateIfNeeded();
+  }
+
+  /* ---------------- Event wiring ---------------- */
+  $('#hamburger-btn').addEventListener('click', toggleMenu);
+  $('#backdrop').addEventListener('click', closeMenu);
+  $all('.menu-item').forEach(function(btn){
+    btn.addEventListener('click', function(){ navigateTo(btn.dataset.view); });
+  });
+
+  $('#url-form').addEventListener('submit', function(e){
+    e.preventDefault();
+    loadVideoFromUrl($('#url-input').value);
+  });
+
+  $('#file-input').addEventListener('change', function(e){
+    var file = e.target.files[0];
+    if(file) loadVideoFromFile(file);
+    e.target.value = '';
+  });
+
+  var dropzone = $('#dropzone');
+  ['dragenter','dragover'].forEach(function(evt){
+    dropzone.addEventListener(evt, function(e){
+      e.preventDefault();
+      dropzone.classList.add('drag-over');
+    });
+  });
+  ['dragleave','drop'].forEach(function(evt){
+    dropzone.addEventListener(evt, function(e){
+      e.preventDefault();
+      dropzone.classList.remove('drag-over');
+    });
+  });
+  dropzone.addEventListener('drop', function(e){
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(file) loadVideoFromFile(file);
+  });
+  dropzone.addEventListener('click', function(){ $('#file-input').click(); });
+  dropzone.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); $('#file-input').click(); }
+  });
+
+  $('#speed-up').addEventListener('click', function(){ changeSpeed(0.25); });
+  $('#speed-down').addEventListener('click', function(){ changeSpeed(-0.25); });
+  $('#frame-forward-btn').addEventListener('click', function(){ stepFrame(1); });
+  $('#frame-backward-btn').addEventListener('click', function(){ stepFrame(-1); });
+  $('#capture-btn').addEventListener('click', captureFrame);
+  $('#clear-all-btn').addEventListener('click', clearAll);
+  $('#loading-back-btn').addEventListener('click', function(){ navigateTo('load'); });
+  $('#unload-btn').addEventListener('click', unloadVideo);
+
+  $('#gallery-grid').addEventListener('click', function(e){
+    var btn = e.target.closest('.icon-btn');
+    if(!btn) return;
+    var card = btn.closest('.gallery-card');
+    var id = card && card.dataset.id;
+    if(!id) return;
+    if(btn.dataset.action === 'download'){ downloadImage(id); markDownloaded(id); }
+    if(btn.dataset.action === 'remove') removeImage(id);
+  });
+
+  $('#capture-and-save-checkbox').addEventListener('change', function(e){
+    captureAndSave = e.target.checked;
+  });
+
+  function applyJpgQuality(v){
+    v = Math.round(v);
+    jpgQuality = v / 100;
+    $('#jpg-quality-value').textContent = v + '%';
+  }
+  function applyWebpQuality(v){
+    v = Math.round(v);
+    webpQuality = v / 100;
+    $('#webp-quality-value').textContent = v + '%';
+  }
+
+  var jpgQualitySlider = setupCustomSlider({
+    handleEl: $('#jpg-quality-wrap'),
+    trackEl: $('#jpg-quality-track'),
+    fillEl: $('#jpg-quality-fill'),
+    thumbEl: $('#jpg-quality-thumb'),
+    step: 1,
+    isEnabled: function(){ return captureFormat === 'jpeg'; },
+    getMin: function(){ return 1; },
+    getMax: function(){ return 100; },
+    getValue: function(){ return jpgQuality * 100; },
+    onInput: applyJpgQuality,
+    onCommit: applyJpgQuality
+  });
+  var webpQualitySlider = setupCustomSlider({
+    handleEl: $('#webp-quality-wrap'),
+    trackEl: $('#webp-quality-track'),
+    fillEl: $('#webp-quality-fill'),
+    thumbEl: $('#webp-quality-thumb'),
+    step: 1,
+    isEnabled: function(){ return captureFormat === 'webp'; },
+    getMin: function(){ return 1; },
+    getMax: function(){ return 100; },
+    getValue: function(){ return webpQuality * 100; },
+    onInput: applyWebpQuality,
+    onCommit: applyWebpQuality
+  });
+  jpgQualitySlider.setValue(90);
+  webpQualitySlider.setValue(90);
+
+  function updateFormatControlsUI(){
+    var jpgOn = captureFormat === 'jpeg';
+    var webpOn = captureFormat === 'webp';
+    $('#jpg-quality-row').classList.toggle('disabled', !jpgOn);
+    $('#webp-quality-row').classList.toggle('disabled', !webpOn);
+    $('#jpg-quality-wrap').setAttribute('tabindex', jpgOn ? '0' : '-1');
+    $('#webp-quality-wrap').setAttribute('tabindex', webpOn ? '0' : '-1');
+  }
+  updateFormatControlsUI();
+
+  $('#jpg-checkbox').addEventListener('change', function(e){
+    if(e.target.checked){
+      captureFormat = 'jpeg';
+      $('#webp-checkbox').checked = false;
+    } else if(captureFormat === 'jpeg'){
+      captureFormat = 'png';
+    }
+    updateFormatControlsUI();
+  });
+  $('#webp-checkbox').addEventListener('change', function(e){
+    if(e.target.checked){
+      captureFormat = 'webp';
+      $('#jpg-checkbox').checked = false;
+    } else if(captureFormat === 'webp'){
+      captureFormat = 'png';
+    }
+    updateFormatControlsUI();
+  });
+
+  document.addEventListener('keydown', function(e){
+    var tag = document.activeElement ? document.activeElement.tagName : '';
+    if(tag === 'INPUT' || tag === 'TEXTAREA'){
+      if(e.key === 'Escape'){ document.activeElement.blur(); closeMenu(); }
+      return;
+    }
+    switch(e.key){
+      case ' ':
+        if(currentView === 'player'){ e.preventDefault(); captureFrame(); }
+        break;
+      case 'p': case 'P':
+        if(currentView === 'player' && videoEl){ togglePlayPause(); }
+        break;
+      case ']':
+        changeSpeed(0.25); break;
+      case '[':
+        changeSpeed(-0.25); break;
+      case 'g': case 'G':
+        navigateTo('gallery'); break;
+      case 'l': case 'L':
+        navigateTo('load'); break;
+      case 'v': case 'V':
+        navigateTo('player'); break;
+      case 'Escape':
+        closeMenu(); break;
+    }
+  });
+
+  /* ---------------- Init: URL query param ---------------- */
+  (function init(){
+    var params = new URLSearchParams(window.location.search);
+    var urlParam = params.get('url');
+    if(urlParam){
+      $('#url-input').value = urlParam;
+      loadVideoFromUrl(urlParam);
+    }
+  })();
+
+  /* ---------------- Debug API ---------------- */
+  window.__frameForge = {
+    captureFrame: captureFrame,
+    loadVideoFromUrl: loadVideoFromUrl,
+    loadVideoFromFile: loadVideoFromFile,
+    navigateTo: navigateTo,
+    getState: function(){
+      return {
+        currentView: currentView,
+        sourceBaseName: sourceBaseName,
+        capturedCount: capturedImages.length,
+        playbackRate: videoEl ? videoEl.playbackRate : null,
+        readyState: videoEl ? videoEl.readyState : null,
+        captureFormat: captureFormat,
+        jpgQuality: jpgQuality,
+        webpQuality: webpQuality
+      };
+    }
+  };
+})();
+</script>
+</body>
+</html>
